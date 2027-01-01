@@ -22,6 +22,9 @@ pub enum CoreError {
         citekey: String,
     },
 
+    #[error("bibtex parse error: {0}")]
+    BibParse(String),
+
     #[error("io error at {path}: {source}")]
     Io {
         path: PathBuf,
