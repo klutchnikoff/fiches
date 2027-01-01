@@ -3,12 +3,15 @@
 //! No UI, localization (`fluent`), async runtime (`tokio`), or transport
 //! dependencies belong in this crate.
 
+pub mod bib;
 pub mod doctor;
 pub mod error;
 pub mod id;
 pub mod model;
 pub mod store;
+pub mod sync;
 
+pub use bib::{BibRecord, format_bib_entry, parse_bib};
 pub use doctor::{DoctorIssue, DoctorIssueKind, DoctorReport, run_doctor};
 pub use error::{CoreError, Result};
 pub use id::{EntryId, ProjectId};
@@ -17,6 +20,9 @@ pub use model::{
     NoteLink, PartialDate, Person, ProjectEntryLink, ProjectLink, Publisher,
 };
 pub use store::{FsStore, LibraryStore};
+pub use sync::{FieldConflict, SyncAction, SyncItem, SyncPlan, SyncSummary, plan_sync};
 
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;
