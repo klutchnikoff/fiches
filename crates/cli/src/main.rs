@@ -21,6 +21,10 @@ enum CliError {
     },
     #[error("could not determine default library directory; pass --library")]
     MissingHome,
+    #[error("project not found: {0}")]
+    ProjectNotFound(String),
+    #[error("ambiguous project name '{0}'; pass the project ID instead")]
+    AmbiguousProject(String),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -38,15 +42,39 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Manage linked project `.bib` files.
-    Project {
-        #[command(subcommand)]
-        command: ProjectCommand,
+    /// Link a project `.bib` file inside the personal library (leaves the project untouched).
+    Link {
+        /// Path to the project's `.bib` file.
+        bib_path: PathBuf,
+        /// Human-readable project name (defaults to the parent directory name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Import all entries currently in the `.bib` file into the library as the initial sync base.
+        #[arg(long)]
+        import: bool,
+        /// Output the created project link as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Update the `.bib` path of a moved project while preserving all mappings and snapshots.
+    Relink {
+        /// New path to the project's `.bib` file.
+        new_bib_path: PathBuf,
+        /// Project ID or unique name.
+        #[arg(long)]
+        project: String,
+    },
+    /// List linked projects.
+    Projects {
+        /// Output projects as JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Compute a three-way sync plan (dry-run, read-only) for a linked project.
     Sync {
-        /// Project ID returned by `fiches project link` or `fiches project list`.
-        project_id: String,
+        /// Project ID or unique name.
+        #[arg(long)]
+        project: String,
         /// Output the sync plan as JSON.
         #[arg(long)]
         json: bool,
@@ -56,36 +84,6 @@ enum Command {
         /// Output the report as JSON.
         #[arg(long)]
         json: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum ProjectCommand {
-    /// Link a project `.bib` file inside the personal library (leaves the project untouched).
-    Link {
-        /// Human-readable project name.
-        name: String,
-        /// Path to the project's `.bib` file.
-        bib_path: PathBuf,
-        /// Import all entries currently in the `.bib` file into the library as the initial sync base.
-        #[arg(long)]
-        import: bool,
-        /// Output the created project link as JSON.
-        #[arg(long)]
-        json: bool,
-    },
-    /// List linked projects.
-    List {
-        /// Output projects as JSON.
-        #[arg(long)]
-        json: bool,
-    },
-    /// Update the `.bib` path of a moved project while preserving all mappings and snapshots.
-    Relink {
-        /// Project ID.
-        project_id: String,
-        /// New path to the project's `.bib` file.
-        new_bib_path: PathBuf,
     },
 }
 
@@ -110,90 +108,101 @@ fn run(cli: Cli) -> Result<ExitCode, CliError> {
     let store = FsStore::open(library_dir)?;
 
     match cli.command {
-        Command::Project { command } => run_project(&store, command),
-        Command::Sync { project_id, json } => run_sync(&store, &project_id, json),
+        Command::Link {
+            bib_path,
+            name,
+            import,
+            json,
+        } => run_link(&store, bib_path, name, import, json),
+        Command::Relink {
+            new_bib_path,
+            project,
+        } => run_relink(&store, new_bib_path, &project),
+        Command::Projects { json } => run_projects(&store, json),
+        Command::Sync { project, json } => run_sync(&store, &project, json),
         Command::Doctor { json } => run_doctor_cmd(&store, json),
     }
 }
 
-fn run_project(store: &FsStore, command: ProjectCommand) -> Result<ExitCode, CliError> {
-    match command {
-        ProjectCommand::Link {
-            name,
-            bib_path,
-            import,
-            json,
-        } => {
-            let mut project = ProjectLink::new(name, bib_path.clone());
-            if import {
-                let source = read_text(&bib_path)?;
-                let records = parse_bib(&source)?;
-                for record in records {
-                    let entry = Entry::new(record.metadata.clone());
-                    store.save_entry(&entry)?;
-                    project.link_entry(
-                        record.citekey,
-                        entry.id,
-                        Some(BaseSnapshot {
-                            metadata: record.metadata,
-                        }),
-                    )?;
-                }
-            }
-            store.save_project(&project)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&project)?);
-            } else {
-                println!(
-                    "linked project {} ({}) -> {} ({} mappings)",
-                    project.name,
-                    project.id,
-                    project.bib_path.display(),
-                    project.mappings.len()
-                );
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        ProjectCommand::List { json } => {
-            let projects = store.list_projects()?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&projects)?);
-            } else if projects.is_empty() {
-                println!("no linked projects");
-            } else {
-                for p in projects {
-                    let status = if p.bib_path.exists() { "ok" } else { "missing" };
-                    println!(
-                        "{}  {}  [{}]  {}  ({} mappings)",
-                        p.id,
-                        p.name,
-                        status,
-                        p.bib_path.display(),
-                        p.mappings.len()
-                    );
-                }
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        ProjectCommand::Relink {
-            project_id,
-            new_bib_path,
-        } => {
-            let id = ProjectId::from_str(&project_id)?;
-            let updated = store.relink_project(id, new_bib_path)?;
-            println!(
-                "relinked project {} ({}) -> {}",
-                updated.name,
-                updated.id,
-                updated.bib_path.display()
-            );
-            Ok(ExitCode::SUCCESS)
+fn run_link(
+    store: &FsStore,
+    bib_path: PathBuf,
+    name: Option<String>,
+    import: bool,
+    json: bool,
+) -> Result<ExitCode, CliError> {
+    let name = name.unwrap_or_else(|| infer_project_name(&bib_path));
+    let mut project = ProjectLink::new(name, bib_path.clone());
+    if import {
+        let source = read_text(&bib_path)?;
+        let records = parse_bib(&source)?;
+        for record in records {
+            let entry = Entry::new(record.metadata.clone());
+            store.save_entry(&entry)?;
+            project.link_entry(
+                record.citekey,
+                entry.id,
+                Some(BaseSnapshot {
+                    metadata: record.metadata,
+                }),
+            )?;
         }
     }
+    store.save_project(&project)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&project)?);
+    } else {
+        println!(
+            "linked project {} ({}) -> {} ({} mappings)",
+            project.name,
+            project.id,
+            project.bib_path.display(),
+            project.mappings.len()
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
-fn run_sync(store: &FsStore, project_id: &str, json: bool) -> Result<ExitCode, CliError> {
-    let id = ProjectId::from_str(project_id)?;
+fn run_relink(
+    store: &FsStore,
+    new_bib_path: PathBuf,
+    project_ref: &str,
+) -> Result<ExitCode, CliError> {
+    let id = resolve_project_id(store, project_ref)?;
+    let updated = store.relink_project(id, new_bib_path)?;
+    println!(
+        "relinked project {} ({}) -> {}",
+        updated.name,
+        updated.id,
+        updated.bib_path.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_projects(store: &FsStore, json: bool) -> Result<ExitCode, CliError> {
+    let projects = store.list_projects()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&projects)?);
+    } else if projects.is_empty() {
+        println!("no linked projects");
+    } else {
+        for p in projects {
+            let status = if p.bib_path.exists() { "ok" } else { "missing" };
+            println!(
+                "{}  {}  [{}]  {}  ({} mappings)",
+                p.id,
+                p.name,
+                status,
+                p.bib_path.display(),
+                p.mappings.len()
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_sync(store: &FsStore, project_ref: &str, json: bool) -> Result<ExitCode, CliError> {
+    let id = resolve_project_id(store, project_ref)?;
     let project = store.load_project(id)?;
     let source = read_text(&project.bib_path)?;
     let bib_records = parse_bib(&source)?;
@@ -225,6 +234,33 @@ fn run_doctor_cmd(store: &FsStore, json: bool) -> Result<ExitCode, CliError> {
     } else {
         Ok(ExitCode::from(1))
     }
+}
+
+fn resolve_project_id(store: &FsStore, project_ref: &str) -> Result<ProjectId, CliError> {
+    if let Ok(id) = ProjectId::from_str(project_ref) {
+        return Ok(id);
+    }
+    let matches: Vec<ProjectLink> = store
+        .list_projects()?
+        .into_iter()
+        .filter(|p| p.name == project_ref)
+        .collect();
+    match matches.as_slice() {
+        [] => Err(CliError::ProjectNotFound(project_ref.to_string())),
+        [single] => Ok(single.id),
+        _ => Err(CliError::AmbiguousProject(project_ref.to_string())),
+    }
+}
+
+fn infer_project_name(bib_path: &Path) -> String {
+    bib_path
+        .parent()
+        .and_then(Path::file_name)
+        .or_else(|| bib_path.file_stem())
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("project")
+        .to_string()
 }
 
 fn print_sync_plan(plan: &SyncPlan) {

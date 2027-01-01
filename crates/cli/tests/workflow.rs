@@ -22,9 +22,9 @@ fn cli_links_syncs_detects_move_and_relinks_project() {
     let link_out = fiches_bin()
         .args(["--library"])
         .arg(&library)
-        .args(["project", "link", "Paper"])
+        .args(["link"])
         .arg(&bib_path)
-        .args(["--import", "--json"])
+        .args(["--name", "Paper", "--import", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -33,7 +33,7 @@ fn cli_links_syncs_detects_move_and_relinks_project() {
         String::from_utf8_lossy(&link_out.stderr)
     );
     let project: serde_json::Value = serde_json::from_slice(&link_out.stdout).unwrap();
-    let project_id = project["id"].as_str().unwrap();
+    assert_eq!(project["name"].as_str(), Some("Paper"));
     assert_eq!(project["mappings"].as_object().unwrap().len(), 1);
 
     // Doctor reports healthy.
@@ -45,7 +45,7 @@ fn cli_links_syncs_detects_move_and_relinks_project() {
         .unwrap();
     assert!(doctor_ok.status.success());
 
-    // Edit the `.bib` file in the project: sync detects pull_from_project = 1.
+    // Edit the `.bib` file in the project: sync by project name detects pull_from_project = 1.
     fs::write(
         &bib_path,
         "@article{wiles1995,\n  author = {Wiles, Andrew},\n  title = {Modular elliptic curves},\n  journal = {Annals of Mathematics},\n  year = {1995},\n  pages = {443-552},\n  doi = {10.2307/2118559}\n}\n",
@@ -54,7 +54,7 @@ fn cli_links_syncs_detects_move_and_relinks_project() {
     let sync_out = fiches_bin()
         .args(["--library"])
         .arg(&library)
-        .args(["sync", project_id, "--json"])
+        .args(["sync", "--project", "Paper", "--json"])
         .output()
         .unwrap();
     assert!(sync_out.status.success());
@@ -73,12 +73,13 @@ fn cli_links_syncs_detects_move_and_relinks_project() {
         .unwrap();
     assert!(!doctor_bad.status.success());
 
-    // Relink preserves the mapping and restores health.
+    // Relink by project name preserves the mapping and restores health.
     let relink_out = fiches_bin()
         .args(["--library"])
         .arg(&library)
-        .args(["project", "relink", project_id])
+        .args(["relink"])
         .arg(&moved_bib)
+        .args(["--project", "Paper"])
         .output()
         .unwrap();
     assert!(relink_out.status.success());
