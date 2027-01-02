@@ -93,6 +93,9 @@ fn run(cli: Cli) -> Result<(), TuiError> {
     let mut app = App::load(&store)?;
     app.theme_id = loaded_prefs.theme;
     app.language_choice = loaded_prefs.language;
+    if let Ok(cwd) = std::env::current_dir() {
+        app.focus_project_for_cwd(&cwd);
+    }
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();

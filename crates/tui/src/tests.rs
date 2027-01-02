@@ -371,3 +371,38 @@ fn acquire_query_editor_supports_cursor_movement_and_utf8() {
     app.update(Action::AcquireBackspace);
     assert_eq!(app.acquire_query, "col");
 }
+
+#[test]
+fn auto_detects_linked_project_from_subdir_within_git_root() {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base = std::env::temp_dir().join(format!("fiches-autodetect-{nanos}"));
+    let repo = base.join("paper");
+    let sub = repo.join("sections");
+    let other = base.join("unrelated");
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::create_dir_all(&sub).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    let bib = repo.join("refs.bib");
+    fs::write(&bib, "").unwrap();
+
+    let mut app = sample_app();
+    app.projects.push(ProjectLink::new("Detected", bib.clone()));
+    let expected_idx = app.projects.len() - 1;
+
+    // Launching outside the repo leaves the Library tab selected.
+    app.focus_project_for_cwd(&other);
+    assert_eq!(app.tab, Tab::Library);
+
+    // Launching inside a subdirectory of the Git repo focuses the linked project.
+    app.focus_project_for_cwd(&sub);
+    assert_eq!(app.tab, Tab::Projects);
+    assert_eq!(app.selected_project, expected_idx);
+
+    let _ = fs::remove_dir_all(&base);
+}
