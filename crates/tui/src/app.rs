@@ -203,7 +203,10 @@ pub enum Action {
 pub enum ProjectStatus {
     Missing,
     ParseError(String),
-    Summary(SyncSummary),
+    Summary {
+        summary: SyncSummary,
+        possible_duplicates: usize,
+    },
 }
 
 impl ProjectStatus {
@@ -582,7 +585,23 @@ fn compute_project_statuses(
             {
                 Ok(bib_records) => {
                     let plan = plan_sync(project, entries, &bib_records);
-                    ProjectStatus::Summary(plan.summary)
+                    let possible_duplicates = plan
+                        .items
+                        .iter()
+                        .filter(|item| {
+                            matches!(
+                                &item.action,
+                                SyncAction::NewInProject {
+                                    suggested_entry_ids,
+                                    ..
+                                } if !suggested_entry_ids.is_empty()
+                            )
+                        })
+                        .count();
+                    ProjectStatus::Summary {
+                        summary: plan.summary,
+                        possible_duplicates,
+                    }
                 }
                 Err(err) => ProjectStatus::ParseError(err),
             }

@@ -49,6 +49,48 @@ label-status-changes = { $count ->
    *[other] { $count } diffs.
 }
 label-sync-status = État
+project-entries-count = { $count ->
+    [0] Aucune fiche
+    [one] { $count } fiche
+   *[other] { $count } fiches
+}
+project-entries-linked = { $count ->
+    [one] { $count } dans la bibliothèque globale
+   *[other] { $count } dans la bibliothèque globale
+}
+project-entries-duplicates = { $count ->
+    [one] { $count } doublon potentiel
+   *[other] { $count } doublons potentiels
+}
+project-entries-new = { $count ->
+    [one] { $count } nouvelle
+   *[other] { $count } nouvelles
+}
+project-status-action-needed = Action requise (s / Entrée pour ouvrir la synchro)
+project-action-conflicts = { $count ->
+    [one] { $count } conflit à trancher
+   *[other] { $count } conflits à trancher
+}
+project-action-pull = { $count ->
+    [one] { $count } modification à importer du projet vers la globale
+   *[other] { $count } modifications à importer du projet vers la globale
+}
+project-action-push = { $count ->
+    [one] { $count } modification à exporter de la globale vers le projet
+   *[other] { $count } modifications à exporter de la globale vers le projet
+}
+project-action-merged = { $count ->
+    [one] { $count } fusion automatique prête
+   *[other] { $count } fusions automatiques prêtes
+}
+project-action-missing-project = { $count ->
+    [one] { $count } fiche absente du projet
+   *[other] { $count } fiches absentes du projet
+}
+project-action-missing-library = { $count ->
+    [one] { $count } fiche absente de la bibliothèque globale
+   *[other] { $count } fiches absentes de la bibliothèque globale
+}
 label-used-in = Utilisée dans
 empty-used-in = Liée à aucun projet.
 label-citekey = Clé

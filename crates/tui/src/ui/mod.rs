@@ -12,7 +12,7 @@ use acquire::draw_acquire;
 use fiches_core::DoctorIssueKind;
 use fiches_i18n::tr;
 use format::{
-    duplicate_strength_label, entry_display_label, format_reasons, labeled, labeled_colored,
+    duplicate_strength_label, entry_display_label, format_reasons, labeled_colored,
     project_path_line,
 };
 use overlays::{draw_help_overlay, draw_preferences_overlay};
@@ -22,7 +22,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs, Wrap};
 use sync::{
-    draw_field_merge_view, draw_sync_view, project_status_badge, project_status_detail_line,
+    draw_field_merge_view, draw_sync_view, project_status_badge, project_status_detail_lines,
 };
 
 pub fn draw(app: &App, frame: &mut Frame) {
@@ -310,17 +310,14 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
 
     let mut lines = Vec::new();
     if let Some(project) = app.current_project() {
-        lines.push(labeled(
+        lines.push(labeled_colored(
             &tr!("label-project-path"),
             &project.bib_path.display().to_string(),
+            theme.field,
         ));
-        lines.push(Line::from(tr!(
-            "label-mappings",
-            count = project.mappings.len()
-        )));
         if let Some(status) = app.project_statuses.get(&project.id) {
             lines.push(Line::from(""));
-            lines.push(project_status_detail_line(status, theme));
+            lines.extend(project_status_detail_lines(status, theme));
         }
     }
     let detail = Paragraph::new(lines)
