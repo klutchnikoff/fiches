@@ -57,7 +57,7 @@ impl SourceArg {
 }
 
 #[derive(Parser)]
-#[command(name = "fiches", version, about = "Personal bibliographic manager")]
+#[command(name = "fiches-cli", version, about = "Personal bibliographic manager")]
 struct Cli {
     /// Path to the personal fiches library directory.
     #[arg(long, env = "FICHES_LIBRARY", global = true)]

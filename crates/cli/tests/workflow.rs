@@ -3,7 +3,7 @@ use std::process::Command;
 use tempfile::tempdir;
 
 fn fiches_bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_fiches"))
+    Command::new(env!("CARGO_BIN_EXE_fiches-cli"))
 }
 
 #[test]
