@@ -11,6 +11,7 @@ status-help-acquire-input = Enter: search online  Esc: cancel  Backspace: delete
 status-help-acquire = i: edit query  j/k: navigate  Enter: add selected  Tab: switch view
 status-help-projects = j/k: navigate  s/Enter: inspect sync  Tab: switch view  q: quit
 status-help-sync = j/k: navigate  a: apply staged choices  Esc: back
+status-help-merge = j/k: field  ←/g: global  →/p: project  Enter: stage merged  Esc: cancel
 status-healthy = Healthy: { $entries } entries, { $projects } projects
 status-issues = { $count ->
     [one] { $count } issue found
@@ -85,6 +86,9 @@ sync-badge-new = New
 sync-badge-missing-project = Missing (project)
 sync-badge-missing-library = Missing (global)
 sync-action-ignore = Ignore for this sync
+sync-action-merge-fields = Merge field by field
+sync-merge-result = Result
+sync-merge-unselected = (choose ← or →)
 sync-action-pull = Pull from project
 sync-action-push = Push to project
 sync-action-merged = Merged (disjoint fields)

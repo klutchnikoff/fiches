@@ -1,5 +1,6 @@
 mod app;
 mod convert;
+mod merge;
 mod theme;
 mod ui;
 
@@ -172,6 +173,9 @@ fn event_loop(
                         }
                     }
                 }
+                Action::OpenFieldMerge => {
+                    open_field_merge(app);
+                }
                 Action::ApplySync => {
                     apply_staged_sync(store, app)?;
                 }
@@ -281,7 +285,11 @@ fn apply_staged_sync(store: &FsStore, app: &mut App) -> Result<(), TuiError> {
                 }
             }
             StagedDecision::Merge => {
-                if let SyncAction::Merged {
+                if let Some(custom) = view.custom_merges.get(&item.citekey) {
+                    library_updates.push((entry_id, custom.clone()));
+                    bib_updates.insert(item.citekey.clone(), custom.clone());
+                    base_updates.push((item.citekey.clone(), entry_id, custom.clone()));
+                } else if let SyncAction::Merged {
                     merged,
                     update_library,
                     update_project,
@@ -324,6 +332,58 @@ fn apply_staged_sync(store: &FsStore, app: &mut App) -> Result<(), TuiError> {
         app.sync_view = Some(refreshed);
     }
     Ok(())
+}
+
+fn open_field_merge(app: &mut App) {
+    let Some(view) = app.sync_view.as_ref() else {
+        return;
+    };
+    let Some(item) = view.current_item() else {
+        return;
+    };
+    let entry_id = match &item.action {
+        SyncAction::PullFromProject { entry_id, .. }
+        | SyncAction::PushToProject { entry_id, .. }
+        | SyncAction::Merged { entry_id, .. }
+        | SyncAction::Conflict { entry_id, .. } => *entry_id,
+        _ => return,
+    };
+    let Some(global_meta) = app
+        .entries
+        .iter()
+        .find(|e| e.id == entry_id)
+        .map(|e| e.metadata.clone())
+    else {
+        return;
+    };
+    let project_meta = match &item.action {
+        SyncAction::PullFromProject { metadata, .. } => Some(metadata.clone()),
+        _ => parse_bib(&view.bib_source).ok().and_then(|records| {
+            records
+                .into_iter()
+                .find(|r| r.citekey == item.citekey)
+                .map(|r| r.metadata)
+        }),
+    };
+    let Some(project_meta) = project_meta else {
+        return;
+    };
+    if merge::differing_field_count(&global_meta, &project_meta) < 2 {
+        return;
+    }
+    let base_meta = app
+        .projects
+        .iter()
+        .find(|p| p.id == view.project_id)
+        .and_then(|p| p.mappings.get(&item.citekey))
+        .and_then(|link| link.base.as_ref().map(|b| &b.metadata));
+    app.merge_view = Some(merge::FieldMergeView::new(
+        item.citekey.clone(),
+        global_meta,
+        project_meta,
+        base_meta,
+        ui::diff_metadata_fields,
+    ));
 }
 
 fn load_sync_view(
@@ -375,6 +435,17 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             _ => None,
         };
     }
+    if app.merge_view.is_some() {
+        return match code {
+            KeyCode::Esc => Some(Action::MergeCancel),
+            KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
+            KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp),
+            KeyCode::Left | KeyCode::Char('g') => Some(Action::MergePickGlobal),
+            KeyCode::Right | KeyCode::Char('p') => Some(Action::MergePickProject),
+            KeyCode::Enter => Some(Action::MergeConfirm),
+            _ => None,
+        };
+    }
     if app.tab == Tab::Projects && app.sync_view.is_some() {
         return match code {
             KeyCode::Esc => Some(Action::CloseSync),
@@ -387,6 +458,7 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             KeyCode::Char('g') => Some(Action::StageGlobalToProject),
             KeyCode::Char('p') => Some(Action::StageProjectToGlobal),
             KeyCode::Char('i') => Some(Action::StageIgnore),
+            KeyCode::Char('m') => Some(Action::OpenFieldMerge),
             _ => None,
         };
     }

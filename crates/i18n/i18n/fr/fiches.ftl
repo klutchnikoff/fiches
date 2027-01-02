@@ -11,6 +11,7 @@ status-help-acquire-input = Entrée : rechercher  Échap : annuler  Retour : sup
 status-help-acquire = i : éditer la requête  j/k : naviguer  Entrée : ajouter  Tab : vue
 status-help-projects = j/k : naviguer  s/Entrée : voir synchro  Tab : vue  q : quitter
 status-help-sync = j/k : naviguer  a : appliquer les choix  Échap : retour
+status-help-merge = j/k : champ  ←/g : globale  →/p : projet  Entrée : valider  Échap : annuler
 status-healthy = Sain : { $entries } références, { $projects } projets
 status-issues = { $count ->
     [0] Aucun problème détecté
@@ -87,6 +88,9 @@ sync-badge-new = Nouvelle
 sync-badge-missing-project = Absente (projet)
 sync-badge-missing-library = Absente (globale)
 sync-action-ignore = Ignorer pour cette synchro
+sync-action-merge-fields = Fusionner champ par champ
+sync-merge-result = Résultat retenu
+sync-merge-unselected = (choisir ← ou →)
 sync-action-pull = Importer du projet
 sync-action-push = Envoyer vers le projet
 sync-action-merged = Fusionnée (champs disjoints)
