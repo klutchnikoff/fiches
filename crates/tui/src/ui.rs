@@ -388,19 +388,51 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                     }
                 }
             }
-            SyncAction::PullFromProject { metadata, .. }
-            | SyncAction::PushToProject { metadata, .. }
+            SyncAction::PullFromProject {
+                entry_id, metadata, ..
+            }
+            | SyncAction::PushToProject {
+                entry_id, metadata, ..
+            }
             | SyncAction::Merged {
-                merged: metadata, ..
+                entry_id,
+                merged: metadata,
+                ..
             } => {
-                if let Some(title) = &metadata.title {
+                let reference = app
+                    .projects
+                    .iter()
+                    .find(|p| p.id == view.project_id)
+                    .and_then(|p| p.mappings.get(&item.citekey))
+                    .and_then(|link| link.base.as_ref().map(|b| &b.metadata))
+                    .or_else(|| {
+                        app.entries
+                            .iter()
+                            .find(|e| e.id == *entry_id)
+                            .map(|e| &e.metadata)
+                    });
+                if let Some(before) = reference {
+                    let diffs = diff_metadata_fields(before, metadata);
+                    if !diffs.is_empty() {
+                        for (field, old_val, new_val) in diffs {
+                            lines.push(Line::from(Span::styled(
+                                field,
+                                Style::default().add_modifier(Modifier::BOLD),
+                            )));
+                            lines.push(labeled(&tr!("sync-label-base"), &old_val));
+                            let target_label = match &item.action {
+                                SyncAction::PullFromProject { .. } => tr!("sync-label-project"),
+                                SyncAction::PushToProject { .. } => tr!("sync-label-library"),
+                                _ => tr!("sync-action-merged"),
+                            };
+                            lines.push(labeled(&target_label, &new_val));
+                            lines.push(Line::from(""));
+                        }
+                    } else if let Some(title) = &metadata.title {
+                        lines.push(labeled(&tr!("label-title"), title));
+                    }
+                } else if let Some(title) = &metadata.title {
                     lines.push(labeled(&tr!("label-title"), title));
-                }
-                if let Some(date) = metadata.date {
-                    lines.push(labeled(&tr!("label-year"), &date.to_string()));
-                }
-                if let Some(pages) = &metadata.page_range {
-                    lines.push(labeled(&tr!("label-pages"), pages));
                 }
             }
             SyncAction::MissingFromProject { entry_id }
@@ -439,6 +471,38 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
         .block(Block::default().borders(Borders::ALL))
         .wrap(Wrap { trim: true });
     frame.render_widget(detail, panes[1]);
+}
+
+fn diff_metadata_fields(
+    before: &fiches_core::Metadata,
+    after: &fiches_core::Metadata,
+) -> Vec<(&'static str, String, String)> {
+    let mut diffs = Vec::new();
+    macro_rules! check {
+        ($field:ident) => {
+            if before.$field != after.$field {
+                let old_s = format!("{:?}", before.$field);
+                let new_s = format!("{:?}", after.$field);
+                diffs.push((stringify!($field), old_s, new_s));
+            }
+        };
+    }
+    check!(entry_type);
+    check!(title);
+    check!(authors);
+    check!(editors);
+    check!(date);
+    check!(container);
+    check!(publisher);
+    check!(page_range);
+    check!(volume);
+    check!(issue);
+    check!(edition);
+    check!(version);
+    check!(language);
+    check!(url);
+    check!(identifiers);
+    diffs
 }
 
 fn sync_action_badge(action: &SyncAction) -> (String, Color) {
