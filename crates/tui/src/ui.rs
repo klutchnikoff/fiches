@@ -1,4 +1,4 @@
-use crate::app::{AcquireNotice, App, StagedDecision, SyncNotice, SyncView, Tab};
+use crate::app::{AcquireNotice, App, ProjectStatus, StagedDecision, SyncNotice, SyncView, Tab};
 use crate::theme::Theme;
 use fiches_core::{DoctorIssueKind, EntryId, MatchReason, MatchStrength, SyncAction};
 use fiches_i18n::tr;
@@ -226,12 +226,11 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
         .projects
         .iter()
         .map(|project| {
-            let status = if project.bib_path.exists() {
-                tr!("label-status-ok")
-            } else {
-                tr!("label-status-missing")
-            };
-            ListItem::new(format!("{} [{}]", project.name, status))
+            let (badge, color) = project_status_badge(app.project_statuses.get(&project.id), theme);
+            ListItem::new(Line::from(vec![
+                Span::styled(format!("[{badge}] "), Style::default().fg(color)),
+                Span::raw(project.name.clone()),
+            ]))
         })
         .collect();
     let list = List::new(items)
@@ -260,11 +259,98 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
             "label-mappings",
             count = project.mappings.len()
         )));
+        if let Some(status) = app.project_statuses.get(&project.id) {
+            lines.push(Line::from(""));
+            lines.push(project_status_detail_line(status, theme));
+        }
     }
     let detail = Paragraph::new(lines)
         .block(Block::default().borders(Borders::ALL))
         .wrap(Wrap { trim: true });
     frame.render_widget(detail, panes[1]);
+}
+
+fn project_status_badge(status: Option<&ProjectStatus>, theme: Theme) -> (String, Color) {
+    match status {
+        None | Some(ProjectStatus::Missing) => (tr!("label-status-missing"), theme.conflict),
+        Some(ProjectStatus::ParseError(_)) => (tr!("label-status-error"), theme.conflict),
+        Some(ProjectStatus::Summary(s)) if s.conflicts > 0 => (
+            tr!("label-status-conflicts", count = s.conflicts),
+            theme.conflict,
+        ),
+        Some(ProjectStatus::Summary(s)) => {
+            let pending = ProjectStatus::pending_changes(s);
+            if pending > 0 {
+                (tr!("label-status-changes", count = pending), theme.project)
+            } else {
+                (tr!("label-status-ok"), theme.merge)
+            }
+        }
+    }
+}
+
+fn project_status_detail_line(status: &ProjectStatus, theme: Theme) -> Line<'static> {
+    let mut spans = vec![Span::styled(
+        format!("{}: ", tr!("label-sync-status")),
+        Style::default().add_modifier(Modifier::BOLD),
+    )];
+    match status {
+        ProjectStatus::Missing => {
+            spans.push(Span::styled(
+                tr!("label-status-missing"),
+                Style::default().fg(theme.conflict),
+            ));
+        }
+        ProjectStatus::ParseError(err) => {
+            spans.push(Span::styled(
+                err.clone(),
+                Style::default().fg(theme.conflict),
+            ));
+        }
+        ProjectStatus::Summary(s) => {
+            let pending = ProjectStatus::pending_changes(s);
+            if s.conflicts == 0 && pending == 0 {
+                spans.push(Span::styled(
+                    tr!("sync-clean"),
+                    Style::default().fg(theme.merge),
+                ));
+            } else {
+                if s.conflicts > 0 {
+                    spans.push(Span::styled(
+                        format!("{}  ", tr!("label-status-conflicts", count = s.conflicts)),
+                        Style::default()
+                            .fg(theme.conflict)
+                            .add_modifier(Modifier::BOLD),
+                    ));
+                }
+                if s.pull_from_project > 0 {
+                    spans.push(Span::styled(
+                        format!("{} {}  ", s.pull_from_project, tr!("sync-badge-to-global")),
+                        Style::default().fg(theme.global),
+                    ));
+                }
+                if s.push_to_project > 0 {
+                    spans.push(Span::styled(
+                        format!("{} {}  ", s.push_to_project, tr!("sync-badge-to-project")),
+                        Style::default().fg(theme.project),
+                    ));
+                }
+                if s.merged > 0 {
+                    spans.push(Span::styled(
+                        format!("{} {}  ", s.merged, tr!("sync-badge-merged")),
+                        Style::default().fg(theme.merge),
+                    ));
+                }
+                if s.new_in_project > 0 {
+                    spans.push(Span::styled(
+                        format!("{} {}  ", s.new_in_project, tr!("sync-badge-new")),
+                        Style::default().fg(theme.project),
+                    ));
+                }
+            }
+        }
+    }
+    Line::from(spans)
 }
 
 fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {

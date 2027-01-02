@@ -1,8 +1,10 @@
 use fiches_core::{
     DoctorReport, DuplicateMatch, Entry, EntryId, LibraryStore, Metadata, ProjectId, ProjectLink,
-    Result, SyncAction, SyncItem, SyncPlan, find_matches, run_doctor,
+    Result, SyncAction, SyncItem, SyncPlan, SyncSummary, find_matches, parse_bib, plan_sync,
+    run_doctor,
 };
 use std::collections::BTreeMap;
+use std::fs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -176,10 +178,29 @@ pub enum Action {
     CloseSync,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectStatus {
+    Missing,
+    ParseError(String),
+    Summary(SyncSummary),
+}
+
+impl ProjectStatus {
+    pub fn pending_changes(summary: &SyncSummary) -> usize {
+        summary.merged
+            + summary.pull_from_project
+            + summary.push_to_project
+            + summary.new_in_project
+            + summary.missing_from_project
+            + summary.missing_from_library
+    }
+}
+
 pub struct App {
     pub tab: Tab,
     pub entries: Vec<Entry>,
     pub projects: Vec<ProjectLink>,
+    pub project_statuses: BTreeMap<ProjectId, ProjectStatus>,
     pub doctor: DoctorReport,
     pub selected_entry: usize,
     pub selected_project: usize,
@@ -206,6 +227,7 @@ impl App {
         self.entries = store.list_entries()?;
         self.projects = store.list_projects()?;
         self.doctor = run_doctor(store)?;
+        self.project_statuses = compute_project_statuses(&self.projects, &self.entries);
         self.selected_entry = self
             .selected_entry
             .min(self.filtered_entries().len().saturating_sub(1));
@@ -223,10 +245,12 @@ impl App {
         projects: Vec<ProjectLink>,
         doctor: DoctorReport,
     ) -> Self {
+        let project_statuses = compute_project_statuses(&projects, &entries);
         Self {
             tab: Tab::Library,
             entries,
             projects,
+            project_statuses,
             doctor,
             selected_entry: 0,
             selected_project: 0,
@@ -422,6 +446,31 @@ impl App {
         }
         matches
     }
+}
+
+fn compute_project_statuses(
+    projects: &[ProjectLink],
+    entries: &[Entry],
+) -> BTreeMap<ProjectId, ProjectStatus> {
+    let mut statuses = BTreeMap::new();
+    for project in projects {
+        let status = if !project.bib_path.exists() {
+            ProjectStatus::Missing
+        } else {
+            match fs::read_to_string(&project.bib_path)
+                .map_err(|e| e.to_string())
+                .and_then(|source| parse_bib(&source).map_err(|e| e.to_string()))
+            {
+                Ok(bib_records) => {
+                    let plan = plan_sync(project, entries, &bib_records);
+                    ProjectStatus::Summary(plan.summary)
+                }
+                Err(err) => ProjectStatus::ParseError(err),
+            }
+        };
+        statuses.insert(project.id, status);
+    }
+    statuses
 }
 
 fn shift(current: usize, len: usize, delta: isize) -> usize {

@@ -234,3 +234,33 @@ fn inline_diff_highlights_only_the_changed_segment() {
     assert_eq!(new_spans[1].content, " ");
     assert_eq!(new_spans[2].content, "egression");
 }
+
+#[test]
+fn projects_tab_surfaces_conflicts_and_pending_changes() {
+    use crate::app::ProjectStatus;
+    use fiches_core::SyncSummary;
+
+    let mut app = sample_app();
+    let paper_id = app.projects[0].id;
+    let thesis_id = app.projects[1].id;
+    app.project_statuses.insert(
+        paper_id,
+        ProjectStatus::Summary(SyncSummary {
+            conflicts: 1,
+            pull_from_project: 2,
+            ..SyncSummary::default()
+        }),
+    );
+    app.project_statuses
+        .insert(thesis_id, ProjectStatus::Summary(SyncSummary::default()));
+    app.tab = Tab::Projects;
+
+    let backend = TestBackend::new(110, 24);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    let screen = buffer_text(&terminal);
+    assert!(screen.contains("[1 conflict] Paper"));
+    assert!(screen.contains("[OK] Thesis"));
+    assert!(screen.contains("1 conflict"));
+    assert!(screen.contains("2 → Global"));
+}

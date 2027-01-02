@@ -34,6 +34,16 @@ label-mappings = { $count ->
 }
 label-status-ok = OK
 label-status-missing = Missing
+label-status-error = Error
+label-status-conflicts = { $count ->
+    [one] { $count } conflict
+   *[other] { $count } conflicts
+}
+label-status-changes = { $count ->
+    [one] { $count } change
+   *[other] { $count } changes
+}
+label-sync-status = Status
 label-used-in = Used in
 empty-used-in = Not linked to any project.
 label-citekey = Key
