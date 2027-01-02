@@ -140,6 +140,8 @@ fn event_loop(
                             app.reload(store)?;
                             app.acquire_notice = AcquireNotice::Added;
                         }
+                    } else {
+                        app.acquire_editing = true;
                     }
                 }
                 other => app.update(other),
@@ -219,7 +221,9 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             KeyCode::BackTab => Some(Action::PrevTab),
             KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
             KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp),
-            KeyCode::Char('i') | KeyCode::Char('/') => Some(Action::FocusAcquireInput),
+            KeyCode::Char('i') | KeyCode::Char('/') | KeyCode::Char('a') => {
+                Some(Action::FocusAcquireInput)
+            }
             KeyCode::Enter => Some(Action::AddSelectedCandidate),
             _ => None,
         };
