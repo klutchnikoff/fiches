@@ -1,6 +1,6 @@
 use fiches_core::{
-    DoctorReport, DuplicateMatch, Entry, EntryId, LibraryStore, Metadata, ProjectLink, Result,
-    find_matches, run_doctor,
+    DoctorReport, DuplicateMatch, Entry, EntryId, LibraryStore, Metadata, ProjectId, ProjectLink,
+    Result, SyncAction, SyncItem, SyncPlan, find_matches, run_doctor,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +57,38 @@ pub enum AcquireNotice {
     Error(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncNotice {
+    None,
+    Applied,
+    ConflictRefused,
+    Error(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct SyncView {
+    pub project_id: ProjectId,
+    pub project_name: String,
+    pub bib_source: String,
+    pub plan: SyncPlan,
+    pub selected: usize,
+    pub notice: SyncNotice,
+}
+
+impl SyncView {
+    pub fn visible_items(&self) -> Vec<&SyncItem> {
+        self.plan
+            .items
+            .iter()
+            .filter(|item| !matches!(item.action, SyncAction::Unchanged { .. }))
+            .collect()
+    }
+
+    pub fn current_item(&self) -> Option<&SyncItem> {
+        self.visible_items().get(self.selected).copied()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Quit,
@@ -76,6 +108,9 @@ pub enum Action {
     AcquireCancelInput,
     SubmitAcquire,
     AddSelectedCandidate,
+    InspectProjectSync,
+    ApplySync,
+    CloseSync,
 }
 
 pub struct App {
@@ -92,6 +127,7 @@ pub struct App {
     pub acquire_results: Vec<AcquiredCandidate>,
     pub selected_candidate: usize,
     pub acquire_notice: AcquireNotice,
+    pub sync_view: Option<SyncView>,
     pub should_quit: bool,
 }
 
@@ -138,6 +174,7 @@ impl App {
             acquire_results: Vec::new(),
             selected_candidate: 0,
             acquire_notice: AcquireNotice::Idle,
+            sync_view: None,
             should_quit: false,
         }
     }
@@ -148,11 +185,13 @@ impl App {
             Action::NextTab => {
                 self.searching = false;
                 self.acquire_editing = false;
+                self.sync_view = None;
                 self.tab = self.tab.next();
             }
             Action::PrevTab => {
                 self.searching = false;
                 self.acquire_editing = false;
+                self.sync_view = None;
                 self.tab = self.tab.prev();
             }
             Action::MoveDown => self.move_selection(1),
@@ -195,7 +234,13 @@ impl App {
             Action::AcquireCancelInput => {
                 self.acquire_editing = false;
             }
-            Action::SubmitAcquire | Action::AddSelectedCandidate => {
+            Action::CloseSync => {
+                self.sync_view = None;
+            }
+            Action::SubmitAcquire
+            | Action::AddSelectedCandidate
+            | Action::InspectProjectSync
+            | Action::ApplySync => {
                 // Handled by the event loop with side effects (background fetch / store write).
             }
         }
@@ -218,7 +263,13 @@ impl App {
                 self.selected_entry = shift(self.selected_entry, len, delta);
             }
             Tab::Projects => {
-                self.selected_project = shift(self.selected_project, self.projects.len(), delta);
+                if let Some(view) = &mut self.sync_view {
+                    let len = view.visible_items().len();
+                    view.selected = shift(view.selected, len, delta);
+                } else {
+                    self.selected_project =
+                        shift(self.selected_project, self.projects.len(), delta);
+                }
             }
             Tab::Acquire => {
                 self.selected_candidate =

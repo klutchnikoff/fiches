@@ -26,3 +26,4 @@ tokio.workspace = true
 
 [dev-dependencies]
 fiches-i18n = { path = "../i18n", features = ["test-support"] }
+serde_json.workspace = true

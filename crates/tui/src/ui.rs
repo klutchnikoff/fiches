@@ -1,5 +1,5 @@
-use crate::app::{AcquireNotice, App, Tab};
-use fiches_core::{DoctorIssueKind, EntryId, MatchReason, MatchStrength};
+use crate::app::{AcquireNotice, App, SyncNotice, SyncView, Tab};
+use fiches_core::{DoctorIssueKind, EntryId, MatchReason, MatchStrength, SyncAction};
 use fiches_i18n::tr;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -195,6 +195,11 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
+    if let Some(sync_view) = &app.sync_view {
+        draw_sync_view(app, sync_view, frame, area);
+        return;
+    }
+
     let panes = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
@@ -255,6 +260,202 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
         .block(Block::default().borders(Borders::ALL))
         .wrap(Wrap { trim: true });
     frame.render_widget(detail, panes[1]);
+}
+
+fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(0)])
+        .split(area);
+
+    let s = &view.plan.summary;
+    let summary_text = tr!(
+        "sync-summary",
+        unchanged = s.unchanged,
+        merged = s.merged,
+        pull = s.pull_from_project,
+        push = s.push_to_project,
+        conflicts = s.conflicts,
+        new = s.new_in_project
+    );
+    let header_title = format!("{} — {}", tr!("sync-title"), view.project_name);
+    let header = Paragraph::new(summary_text)
+        .block(Block::default().borders(Borders::ALL).title(header_title));
+    frame.render_widget(header, rows[0]);
+
+    let panes = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
+        .split(rows[1]);
+
+    let visible = view.visible_items();
+    if visible.is_empty() {
+        let message = match &view.notice {
+            SyncNotice::Applied => tr!("sync-applied"),
+            SyncNotice::Error(err) => err.clone(),
+            _ => tr!("sync-clean"),
+        };
+        let empty = Paragraph::new(message)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(tr!("sync-title")),
+            )
+            .wrap(Wrap { trim: true });
+        frame.render_widget(empty, panes[0]);
+        frame.render_widget(
+            Paragraph::new("").block(Block::default().borders(Borders::ALL)),
+            panes[1],
+        );
+        return;
+    }
+
+    let items: Vec<ListItem> = visible
+        .iter()
+        .map(|item| {
+            let (tag, color) = sync_action_badge(&item.action);
+            ListItem::new(Line::from(vec![
+                Span::styled(format!("[{tag}] "), Style::default().fg(color)),
+                Span::raw(item.citekey.clone()),
+            ]))
+        })
+        .collect();
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(tr!("sync-title")),
+        )
+        .highlight_style(
+            Style::default()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol("> ");
+    let mut state = ListState::default();
+    state.select(Some(view.selected));
+    frame.render_stateful_widget(list, panes[0], &mut state);
+
+    let mut lines = Vec::new();
+    if let Some(item) = view.current_item() {
+        lines.push(labeled(&tr!("label-citekey"), &item.citekey));
+        let (badge, color) = sync_action_badge(&item.action);
+        lines.push(Line::from(Span::styled(
+            badge,
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
+        )));
+        lines.push(Line::from(""));
+
+        match &item.action {
+            SyncAction::Conflict { conflicts, .. } => {
+                for conflict in conflicts {
+                    lines.push(Line::from(Span::styled(
+                        conflict.field.clone(),
+                        Style::default().add_modifier(Modifier::BOLD),
+                    )));
+                    lines.push(labeled(&tr!("sync-label-base"), &conflict.base.to_string()));
+                    lines.push(labeled(
+                        &tr!("sync-label-library"),
+                        &conflict.library.to_string(),
+                    ));
+                    lines.push(labeled(
+                        &tr!("sync-label-project"),
+                        &conflict.project.to_string(),
+                    ));
+                    lines.push(Line::from(""));
+                }
+            }
+            SyncAction::NewInProject {
+                metadata,
+                suggested_entry_ids,
+            } => {
+                if let Some(title) = &metadata.title {
+                    lines.push(labeled(&tr!("label-title"), title));
+                }
+                if let Some(date) = metadata.date {
+                    lines.push(labeled(&tr!("label-year"), &date.to_string()));
+                }
+                if !suggested_entry_ids.is_empty() {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(Span::styled(
+                        format!("{}:", tr!("label-possible-duplicates")),
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD),
+                    )));
+                    for id in suggested_entry_ids {
+                        lines.push(Line::from(format!("  - {}", entry_display_label(app, *id))));
+                    }
+                }
+            }
+            SyncAction::PullFromProject { metadata, .. }
+            | SyncAction::PushToProject { metadata, .. }
+            | SyncAction::Merged {
+                merged: metadata, ..
+            } => {
+                if let Some(title) = &metadata.title {
+                    lines.push(labeled(&tr!("label-title"), title));
+                }
+                if let Some(date) = metadata.date {
+                    lines.push(labeled(&tr!("label-year"), &date.to_string()));
+                }
+                if let Some(pages) = &metadata.page_range {
+                    lines.push(labeled(&tr!("label-pages"), pages));
+                }
+            }
+            SyncAction::MissingFromProject { entry_id }
+            | SyncAction::MissingFromLibrary { entry_id } => {
+                lines.push(Line::from(entry_display_label(app, *entry_id)));
+            }
+            SyncAction::Unchanged { .. } => {}
+        }
+    }
+    match &view.notice {
+        SyncNotice::Applied => {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                tr!("sync-applied"),
+                Style::default().fg(Color::Green),
+            )));
+        }
+        SyncNotice::ConflictRefused => {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                tr!("sync-conflict-refused"),
+                Style::default().fg(Color::Red),
+            )));
+        }
+        SyncNotice::Error(err) => {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                err.clone(),
+                Style::default().fg(Color::Red),
+            )));
+        }
+        SyncNotice::None => {}
+    }
+
+    let detail = Paragraph::new(lines)
+        .block(Block::default().borders(Borders::ALL))
+        .wrap(Wrap { trim: true });
+    frame.render_widget(detail, panes[1]);
+}
+
+fn sync_action_badge(action: &SyncAction) -> (String, Color) {
+    match action {
+        SyncAction::PullFromProject { .. } => (tr!("sync-action-pull"), Color::Green),
+        SyncAction::PushToProject { .. } => (tr!("sync-action-push"), Color::Cyan),
+        SyncAction::Merged { .. } => (tr!("sync-action-merged"), Color::Green),
+        SyncAction::Conflict { .. } => (tr!("sync-action-conflict"), Color::Red),
+        SyncAction::NewInProject { .. } => (tr!("sync-action-new"), Color::Yellow),
+        SyncAction::MissingFromProject { .. } => {
+            (tr!("sync-action-missing-project"), Color::Yellow)
+        }
+        SyncAction::MissingFromLibrary { .. } => {
+            (tr!("sync-action-missing-library"), Color::Yellow)
+        }
+        SyncAction::Unchanged { .. } => (String::new(), Color::Reset),
+    }
 }
 
 fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
@@ -500,6 +701,10 @@ fn draw_status(app: &App, frame: &mut Frame, area: Rect) {
         tr!("status-help-acquire-input")
     } else if app.tab == Tab::Acquire {
         tr!("status-help-acquire")
+    } else if app.tab == Tab::Projects && app.sync_view.is_some() {
+        tr!("status-help-sync")
+    } else if app.tab == Tab::Projects {
+        tr!("status-help-projects")
     } else {
         tr!("status-help")
     };
