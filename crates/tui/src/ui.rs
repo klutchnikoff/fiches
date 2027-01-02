@@ -434,22 +434,30 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                                     .fg(Color::Magenta)
                                     .add_modifier(Modifier::BOLD),
                             )));
-                            let (target_label, target_color) = match &item.action {
-                                SyncAction::PullFromProject { .. } => {
-                                    (tr!("sync-label-project"), Color::Yellow)
-                                }
-                                SyncAction::PushToProject { .. } => {
-                                    (tr!("sync-label-library"), Color::Cyan)
-                                }
-                                _ => (tr!("sync-badge-merged"), Color::Green),
-                            };
+                            let (old_label, old_color, target_label, target_color) =
+                                match &item.action {
+                                    SyncAction::PullFromProject { .. } => (
+                                        tr!("sync-label-library"),
+                                        Color::Cyan,
+                                        tr!("sync-label-project"),
+                                        Color::Yellow,
+                                    ),
+                                    SyncAction::PushToProject { .. } => (
+                                        tr!("sync-label-project"),
+                                        Color::Yellow,
+                                        tr!("sync-label-library"),
+                                        Color::Cyan,
+                                    ),
+                                    _ => (
+                                        tr!("sync-label-base"),
+                                        Color::Blue,
+                                        tr!("sync-badge-merged"),
+                                        Color::Green,
+                                    ),
+                                };
                             let (old_spans, new_spans) =
-                                inline_diff_spans(&old_val, &new_val, Color::Blue, target_color);
-                            lines.push(colored_spans_line(
-                                &tr!("sync-label-base"),
-                                Color::Blue,
-                                old_spans,
-                            ));
+                                inline_diff_spans(&old_val, &new_val, old_color, target_color);
+                            lines.push(colored_spans_line(&old_label, old_color, old_spans));
                             lines.push(colored_spans_line(&target_label, target_color, new_spans));
                             lines.push(Line::from(""));
                         }
