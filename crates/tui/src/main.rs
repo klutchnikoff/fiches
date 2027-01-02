@@ -1,5 +1,4 @@
 mod app;
-mod convert;
 mod merge;
 mod theme;
 mod ui;
@@ -17,12 +16,14 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
+use fiches_acquire::to_core_metadata;
 use fiches_core::{
-    Entry, FsStore, LibraryStore, SyncAction, find_matches, parse_bib, plan_sync,
-    replace_bib_entries,
+    Entry, EntryResolution, FsStore, LibraryStore, SyncAction, apply_decisions, find_matches,
+    parse_bib, plan_sync,
 };
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -221,7 +222,7 @@ fn spawn_fetch(query: String, mailto: Option<String>, tx: mpsc::Sender<FetchMess
             .iter()
             .map(|c| AcquiredCandidate {
                 provider_label: c.provider.label().to_string(),
-                metadata: convert::to_core_metadata(&c.metadata),
+                metadata: to_core_metadata(&c.metadata),
                 duplicates: Vec::new(),
             })
             .collect();
@@ -231,11 +232,6 @@ fn spawn_fetch(query: String, mailto: Option<String>, tx: mpsc::Sender<FetchMess
 }
 
 fn apply_staged_sync(store: &FsStore, app: &mut App) -> Result<(), TuiError> {
-    use atomic_write_file::AtomicWriteFile;
-    use fiches_core::{BaseSnapshot, Metadata};
-    use std::collections::BTreeMap;
-    use std::io::Write;
-
     let Some(view) = app.sync_view.take() else {
         return Ok(());
     };
@@ -247,89 +243,47 @@ fn apply_staged_sync(store: &FsStore, app: &mut App) -> Result<(), TuiError> {
     }
 
     let mut project = store.load_project(view.project_id)?;
-    let bib_by_key: BTreeMap<String, Metadata> = parse_bib(&view.bib_source)
-        .map(|records| {
-            records
-                .into_iter()
-                .map(|r| (r.citekey, r.metadata))
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let mut bib_updates: BTreeMap<String, Metadata> = BTreeMap::new();
-    let mut base_updates: Vec<(String, fiches_core::EntryId, Metadata)> = Vec::new();
-    let mut library_updates: Vec<(fiches_core::EntryId, Metadata)> = Vec::new();
-
+    let mut decisions: BTreeMap<String, EntryResolution> = BTreeMap::new();
     for item in &view.plan.items {
         let Some(decision) = view.decisions.get(&item.citekey) else {
             continue;
         };
-        let entry_id = match &item.action {
-            SyncAction::PullFromProject { entry_id, .. }
-            | SyncAction::PushToProject { entry_id, .. }
-            | SyncAction::Merged { entry_id, .. }
-            | SyncAction::Conflict { entry_id, .. } => *entry_id,
-            _ => continue,
-        };
-        match decision {
-            StagedDecision::Ignore | StagedDecision::UnresolvedConflict => {}
-            StagedDecision::UseGlobalToProject => {
-                let entry = store.load_entry(entry_id)?;
-                bib_updates.insert(item.citekey.clone(), entry.metadata.clone());
-                base_updates.push((item.citekey.clone(), entry_id, entry.metadata));
-            }
-            StagedDecision::UseProjectToGlobal => {
-                if let Some(proj_meta) = bib_by_key.get(&item.citekey) {
-                    library_updates.push((entry_id, proj_meta.clone()));
-                    base_updates.push((item.citekey.clone(), entry_id, proj_meta.clone()));
-                }
-            }
+        let mapped = match decision {
+            StagedDecision::Ignore | StagedDecision::UnresolvedConflict => EntryResolution::Ignore,
+            StagedDecision::UseGlobalToProject => EntryResolution::KeepLibrary,
+            StagedDecision::UseProjectToGlobal => EntryResolution::TakeProject,
             StagedDecision::Merge => {
                 if let Some(custom) = view.custom_merges.get(&item.citekey) {
-                    library_updates.push((entry_id, custom.clone()));
-                    bib_updates.insert(item.citekey.clone(), custom.clone());
-                    base_updates.push((item.citekey.clone(), entry_id, custom.clone()));
-                } else if let SyncAction::Merged {
-                    merged,
-                    update_library,
-                    update_project,
-                    ..
-                } = &item.action
-                {
-                    if *update_library {
-                        library_updates.push((entry_id, merged.clone()));
-                    }
-                    if *update_project {
-                        bib_updates.insert(item.citekey.clone(), merged.clone());
-                    }
-                    base_updates.push((item.citekey.clone(), entry_id, merged.clone()));
+                    EntryResolution::Merged(Box::new(custom.clone()))
+                } else if let SyncAction::Merged { merged, .. } = &item.action {
+                    EntryResolution::Merged(Box::new(merged.clone()))
+                } else {
+                    EntryResolution::Ignore
                 }
             }
-        }
+        };
+        decisions.insert(item.citekey.clone(), mapped);
     }
 
-    if !bib_updates.is_empty() {
-        let updated_bib = replace_bib_entries(&view.bib_source, &bib_updates)?;
-        let mut file = AtomicWriteFile::options().open(&project.bib_path)?;
-        file.write_all(updated_bib.as_bytes())?;
-        file.commit()?;
-    }
-    for (entry_id, metadata) in library_updates {
-        let mut entry = store.load_entry(entry_id)?;
-        entry.metadata = metadata;
-        store.save_entry(&entry)?;
-    }
-    if !base_updates.is_empty() {
-        for (citekey, entry_id, metadata) in base_updates {
-            project.link_entry(citekey, entry_id, Some(BaseSnapshot { metadata }))?;
+    match apply_decisions(
+        store,
+        &mut project,
+        &view.bib_source,
+        &view.plan,
+        &decisions,
+    ) {
+        Ok(_) => {
+            app.reload(store)?;
+            if let Ok(mut refreshed) = load_sync_view(store, &project) {
+                refreshed.notice = SyncNotice::Applied;
+                app.sync_view = Some(refreshed);
+            }
         }
-        store.save_project(&project)?;
-    }
-
-    app.reload(store)?;
-    if let Ok(mut refreshed) = load_sync_view(store, &project) {
-        refreshed.notice = SyncNotice::Applied;
-        app.sync_view = Some(refreshed);
+        Err(err) => {
+            let mut view = view;
+            view.notice = SyncNotice::Error(err.to_string());
+            app.sync_view = Some(view);
+        }
     }
     Ok(())
 }

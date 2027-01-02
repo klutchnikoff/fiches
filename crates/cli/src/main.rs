@@ -1,7 +1,6 @@
-mod convert;
-
 use bibsource::{Client as SourceClient, ClientConfig, Provider, Search};
 use clap::{Parser, Subcommand, ValueEnum};
+use fiches_acquire::to_core_metadata;
 use fiches_core::{
     BaseSnapshot, DoctorReport, Entry, FsStore, LibraryStore, ProjectId, ProjectLink, SyncAction,
     SyncPlan, apply_sync, find_matches, parse_bib, plan_sync, run_doctor,
@@ -339,7 +338,7 @@ fn run_fetch(
     let library_entries = store.list_entries()?;
     let mut items = Vec::with_capacity(results.candidates.len());
     for candidate in &results.candidates {
-        let metadata = convert::to_core_metadata(&candidate.metadata);
+        let metadata = to_core_metadata(&candidate.metadata);
         let duplicates = find_matches(&metadata, &library_entries);
         items.push((candidate, metadata, duplicates));
     }

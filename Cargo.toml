@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/cli", "crates/i18n", "crates/tui"]
+members = ["crates/core", "crates/acquire", "crates/cli", "crates/i18n", "crates/tui"]
 resolver = "3"
 
 [workspace.package]
@@ -14,6 +14,7 @@ biblatex = "0.12"
 bibsource = { git = "https://github.com/klutchnikoff/bibsource", rev = "4446dbe" }
 clap = { version = "4", features = ["derive", "env"] }
 crossterm = "0.29"
+fiches-acquire = { path = "crates/acquire" }
 fiches-core = { path = "crates/core" }
 fiches-i18n = { path = "crates/i18n" }
 fluent-syntax = "0.12"
