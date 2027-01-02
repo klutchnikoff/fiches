@@ -1,0 +1,22 @@
+[package]
+name = "fiches-i18n"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fluent localization catalogs for the fiches TUI"
+
+[lints]
+workspace = true
+
+[features]
+# Deterministic English locale for TUI tests.
+test-support = []
+
+[dependencies]
+i18n-embed.workspace = true
+i18n-embed-fl.workspace = true
+rust-embed.workspace = true
+
+[dev-dependencies]
+fluent-syntax.workspace = true

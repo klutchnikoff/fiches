@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/cli"]
+members = ["crates/core", "crates/cli", "crates/i18n"]
 resolver = "3"
 
 [workspace.package]
@@ -13,7 +13,12 @@ atomic-write-file = "0.3"
 biblatex = "0.12"
 clap = { version = "4", features = ["derive", "env"] }
 fiches-core = { path = "crates/core" }
+fiches-i18n = { path = "crates/i18n" }
+fluent-syntax = "0.12"
 home = "0.5"
+i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
+i18n-embed-fl = "0.10"
+rust-embed = { version = "8", features = ["debug-embed"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
