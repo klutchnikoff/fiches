@@ -4,6 +4,7 @@
 //! dependencies belong in this crate.
 
 pub mod apply;
+pub mod assets;
 pub mod bib;
 pub mod doctor;
 pub mod duplicates;
@@ -16,6 +17,7 @@ pub mod sync;
 pub use apply::{
     ApplyResult, EntryResolution, ResolutionStrategy, apply_decisions, apply_sync, resolve_entry,
 };
+pub use assets::{attach_pdf, create_note, entry_slug, resolve_asset_path};
 pub use bib::{BibRecord, format_bib_entry, parse_bib, replace_bib_entries};
 pub use doctor::{DoctorIssue, DoctorIssueKind, DoctorReport, run_doctor};
 pub use duplicates::{
