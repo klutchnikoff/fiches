@@ -178,6 +178,11 @@ pub enum Action {
     FocusAcquireInput,
     AcquireInput(char),
     AcquireBackspace,
+    AcquireDelete,
+    AcquireCursorLeft,
+    AcquireCursorRight,
+    AcquireCursorHome,
+    AcquireCursorEnd,
     AcquireCancelInput,
     SubmitAcquire,
     AddSelectedCandidate,
@@ -231,6 +236,7 @@ pub struct App {
     pub search_query: String,
     pub searching: bool,
     pub acquire_query: String,
+    pub acquire_cursor: usize,
     pub acquire_editing: bool,
     pub acquire_results: Vec<AcquiredCandidate>,
     pub selected_candidate: usize,
@@ -290,6 +296,7 @@ impl App {
             search_query: String::new(),
             searching: false,
             acquire_query: String::new(),
+            acquire_cursor: 0,
             acquire_editing: false,
             acquire_results: Vec::new(),
             selected_candidate: 0,
@@ -309,17 +316,17 @@ impl App {
             Action::Quit => self.should_quit = true,
             Action::NextTab => {
                 self.searching = false;
-                self.acquire_editing = false;
                 self.sync_view = None;
                 self.merge_view = None;
                 self.tab = self.tab.next();
+                self.acquire_editing = self.tab == Tab::Acquire && self.acquire_results.is_empty();
             }
             Action::PrevTab => {
                 self.searching = false;
-                self.acquire_editing = false;
                 self.sync_view = None;
                 self.merge_view = None;
                 self.tab = self.tab.prev();
+                self.acquire_editing = self.tab == Tab::Acquire && self.acquire_results.is_empty();
             }
             Action::MoveDown => self.move_selection(1),
             Action::MoveUp => self.move_selection(-1),
@@ -351,12 +358,39 @@ impl App {
             }
             Action::FocusAcquireInput => {
                 self.acquire_editing = true;
+                self.acquire_cursor = self.acquire_cursor.min(self.acquire_query.chars().count());
             }
             Action::AcquireInput(ch) => {
-                self.acquire_query.push(ch);
+                let byte_idx = char_to_byte_index(&self.acquire_query, self.acquire_cursor);
+                self.acquire_query.insert(byte_idx, ch);
+                self.acquire_cursor += 1;
             }
             Action::AcquireBackspace => {
-                self.acquire_query.pop();
+                if self.acquire_cursor > 0 {
+                    self.acquire_cursor -= 1;
+                    let byte_idx = char_to_byte_index(&self.acquire_query, self.acquire_cursor);
+                    self.acquire_query.remove(byte_idx);
+                }
+            }
+            Action::AcquireDelete => {
+                let len = self.acquire_query.chars().count();
+                if self.acquire_cursor < len {
+                    let byte_idx = char_to_byte_index(&self.acquire_query, self.acquire_cursor);
+                    self.acquire_query.remove(byte_idx);
+                }
+            }
+            Action::AcquireCursorLeft => {
+                self.acquire_cursor = self.acquire_cursor.saturating_sub(1);
+            }
+            Action::AcquireCursorRight => {
+                let len = self.acquire_query.chars().count();
+                self.acquire_cursor = (self.acquire_cursor + 1).min(len);
+            }
+            Action::AcquireCursorHome => {
+                self.acquire_cursor = 0;
+            }
+            Action::AcquireCursorEnd => {
+                self.acquire_cursor = self.acquire_query.chars().count();
             }
             Action::AcquireCancelInput => {
                 self.acquire_editing = false;
@@ -609,6 +643,12 @@ fn compute_project_statuses(
         statuses.insert(project.id, status);
     }
     statuses
+}
+
+fn char_to_byte_index(text: &str, char_idx: usize) -> usize {
+    text.char_indices()
+        .nth(char_idx)
+        .map_or(text.len(), |(idx, _)| idx)
 }
 
 fn shift(current: usize, len: usize, delta: isize) -> usize {

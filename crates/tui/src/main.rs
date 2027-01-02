@@ -386,6 +386,11 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             KeyCode::Esc => Some(Action::AcquireCancelInput),
             KeyCode::Enter => Some(Action::SubmitAcquire),
             KeyCode::Backspace => Some(Action::AcquireBackspace),
+            KeyCode::Delete => Some(Action::AcquireDelete),
+            KeyCode::Left => Some(Action::AcquireCursorLeft),
+            KeyCode::Right => Some(Action::AcquireCursorRight),
+            KeyCode::Home => Some(Action::AcquireCursorHome),
+            KeyCode::End => Some(Action::AcquireCursorEnd),
             KeyCode::Char(ch) => Some(Action::AcquireInput(ch)),
             _ => None,
         };

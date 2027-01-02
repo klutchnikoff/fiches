@@ -347,3 +347,27 @@ fn help_and_preferences_overlays_render_and_toggle_theme() {
     app.update(Action::CloseOverlay);
     assert_eq!(app.overlay, None);
 }
+
+#[test]
+fn acquire_query_editor_supports_cursor_movement_and_utf8() {
+    let mut app = sample_app();
+    app.update(Action::OpenAcquire);
+    for ch in ['é', 'c', 'l', 'a'] {
+        app.update(Action::AcquireInput(ch));
+    }
+    assert_eq!(app.acquire_query, "écla");
+    assert_eq!(app.acquire_cursor, 4);
+
+    app.update(Action::AcquireCursorLeft);
+    app.update(Action::AcquireCursorLeft);
+    app.update(Action::AcquireInput('o'));
+    assert_eq!(app.acquire_query, "écola");
+
+    app.update(Action::AcquireCursorHome);
+    app.update(Action::AcquireDelete);
+    assert_eq!(app.acquire_query, "cola");
+
+    app.update(Action::AcquireCursorEnd);
+    app.update(Action::AcquireBackspace);
+    assert_eq!(app.acquire_query, "col");
+}
