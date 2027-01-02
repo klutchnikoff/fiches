@@ -1,7 +1,10 @@
-use clap::{Parser, Subcommand};
+mod convert;
+
+use bibsource::{Client as SourceClient, ClientConfig, Provider, Search};
+use clap::{Parser, Subcommand, ValueEnum};
 use fiches_core::{
     BaseSnapshot, DoctorReport, Entry, FsStore, LibraryStore, ProjectId, ProjectLink, SyncAction,
-    SyncPlan, apply_sync, parse_bib, plan_sync, run_doctor,
+    SyncPlan, apply_sync, find_matches, parse_bib, plan_sync, run_doctor,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,6 +30,31 @@ enum CliError {
     AmbiguousProject(String),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("bibliographic acquisition error: {0}")]
+    Source(#[from] bibsource::Error),
+    #[error("async runtime error: {0}")]
+    Runtime(std::io::Error),
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum SourceArg {
+    All,
+    Doi,
+    Zbmath,
+    Cairn,
+    Crossref,
+}
+
+impl SourceArg {
+    fn providers(self) -> Vec<Provider> {
+        match self {
+            Self::All => vec![Provider::Zbmath, Provider::Cairn, Provider::Crossref],
+            Self::Doi => vec![Provider::Doi],
+            Self::Zbmath => vec![Provider::Zbmath],
+            Self::Cairn => vec![Provider::Cairn],
+            Self::Crossref => vec![Provider::Crossref],
+        }
+    }
 }
 
 #[derive(Parser)]
@@ -82,6 +110,26 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Search or resolve a reference online via bibsource (with duplicate detection).
+    Fetch {
+        /// DOI, Cairn identifier/URL, or free-text bibliographic query.
+        query: String,
+        /// Source(s) to query.
+        #[arg(long, value_enum, default_value_t = SourceArg::All)]
+        source: SourceArg,
+        /// Maximum number of candidates to request (1-20).
+        #[arg(long, default_value_t = 5)]
+        limit: usize,
+        /// Optional contact email for Crossref's polite pool.
+        #[arg(long, env = "BIBSOURCE_MAILTO")]
+        mailto: Option<String>,
+        /// Add the reference to the library if a single non-duplicate candidate is returned.
+        #[arg(long)]
+        add: bool,
+        /// Output results as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Check library health: missing project `.bib` files, PDFs, notes, and dangling mappings.
     Doctor {
         /// Output the report as JSON.
@@ -127,6 +175,14 @@ fn run(cli: Cli) -> Result<ExitCode, CliError> {
             apply,
             json,
         } => run_sync(&store, &project, apply, json),
+        Command::Fetch {
+            query,
+            source,
+            limit,
+            mailto,
+            add,
+            json,
+        } => run_fetch(&store, query, source, limit, mailto, add, json),
         Command::Doctor { json } => run_doctor_cmd(&store, json),
     }
 }
@@ -250,6 +306,117 @@ fn run_sync(
     }
 
     if plan.has_conflicts() {
+        Ok(ExitCode::from(2))
+    } else {
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+fn run_fetch(
+    store: &FsStore,
+    query: String,
+    source: SourceArg,
+    limit: usize,
+    mailto: Option<String>,
+    add: bool,
+    json: bool,
+) -> Result<ExitCode, CliError> {
+    let config = ClientConfig {
+        mailto: mailto.filter(|m| !m.trim().is_empty()),
+        ..ClientConfig::default()
+    };
+    let client = SourceClient::with_config(config)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(CliError::Runtime)?;
+    let results = runtime.block_on(client.search(Search {
+        query,
+        sources: source.providers(),
+        limit,
+    }));
+
+    let library_entries = store.list_entries()?;
+    let mut items = Vec::with_capacity(results.candidates.len());
+    for candidate in &results.candidates {
+        let metadata = convert::to_core_metadata(&candidate.metadata);
+        let duplicates = find_matches(&metadata, &library_entries);
+        items.push((candidate, metadata, duplicates));
+    }
+
+    let mut added_entry: Option<Entry> = None;
+    let mut refused = false;
+    if add {
+        if items.len() == 1 && items[0].2.is_empty() {
+            let entry = Entry::new(items[0].1.clone());
+            store.save_entry(&entry)?;
+            added_entry = Some(entry);
+        } else {
+            refused = true;
+        }
+    }
+
+    if json {
+        let json_candidates: Vec<_> = items
+            .iter()
+            .map(|(candidate, metadata, duplicates)| {
+                serde_json::json!({
+                    "provider": candidate.provider,
+                    "source_url": candidate.source_url,
+                    "metadata": metadata,
+                    "warnings": candidate.warnings,
+                    "duplicates": duplicates,
+                })
+            })
+            .collect();
+        let payload = serde_json::json!({
+            "candidates": json_candidates,
+            "issues": results.issues,
+            "added": added_entry,
+        });
+        println!("{}", serde_json::to_string_pretty(&payload)?);
+    } else {
+        for (idx, (candidate, metadata, duplicates)) in items.iter().enumerate() {
+            let title = metadata.title.as_deref().unwrap_or("(untitled)");
+            let year = metadata
+                .date
+                .map(|d| format!(" ({})", d.year))
+                .unwrap_or_default();
+            println!(
+                "{}. [{}] {title}{year}",
+                idx + 1,
+                candidate.provider.label()
+            );
+            if let Some(doi) = &metadata.identifiers.doi {
+                println!("   doi: {doi}");
+            }
+            for dup in duplicates {
+                println!(
+                    "   possible duplicate: {} ({:?})",
+                    dup.entry_id, dup.strength
+                );
+            }
+        }
+        for issue in &results.issues {
+            eprintln!("warning: {issue}");
+        }
+        if let Some(entry) = &added_entry {
+            println!("added entry {}", entry.id);
+        } else if refused {
+            if items.is_empty() {
+                eprintln!("refusing to add: no candidates found");
+            } else if items.len() > 1 {
+                eprintln!(
+                    "refusing to add: {} candidates returned (narrow the query or add interactively later)",
+                    items.len()
+                );
+            } else {
+                eprintln!("refusing to add: potential duplicate(s) already in library");
+            }
+        }
+    }
+
+    if refused {
         Ok(ExitCode::from(2))
     } else {
         Ok(ExitCode::SUCCESS)
