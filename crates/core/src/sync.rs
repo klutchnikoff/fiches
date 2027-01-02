@@ -1,4 +1,5 @@
 use crate::bib::BibRecord;
+use crate::duplicates::find_matches;
 use crate::id::EntryId;
 use crate::model::{
     Container, Entry, EntryType, Identifiers, Metadata, PartialDate, Person, ProjectLink, Publisher,
@@ -125,7 +126,10 @@ pub fn plan_sync(
                 entry_id: link.entry_id,
             },
             (None, Some(bib)) => {
-                let suggested_entry_ids = find_identifier_matches(library_entries, &bib.metadata);
+                let suggested_entry_ids = find_matches(&bib.metadata, library_entries)
+                    .into_iter()
+                    .map(|m| m.entry_id)
+                    .collect();
                 SyncAction::NewInProject {
                     metadata: bib.metadata.clone(),
                     suggested_entry_ids,
@@ -301,27 +305,4 @@ fn collect_diff_without_base(
 
 fn json_val<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
-}
-
-fn find_identifier_matches(library_entries: &[Entry], metadata: &Metadata) -> Vec<EntryId> {
-    let doi = metadata
-        .identifiers
-        .doi
-        .as_deref()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty());
-    let Some(doi) = doi else {
-        return Vec::new();
-    };
-    library_entries
-        .iter()
-        .filter(|e| {
-            e.metadata
-                .identifiers
-                .doi
-                .as_deref()
-                .is_some_and(|d| d.trim().eq_ignore_ascii_case(&doi))
-        })
-        .map(|e| e.id)
-        .collect()
 }

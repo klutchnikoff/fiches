@@ -6,6 +6,7 @@
 pub mod apply;
 pub mod bib;
 pub mod doctor;
+pub mod duplicates;
 pub mod error;
 pub mod id;
 pub mod model;
@@ -15,6 +16,10 @@ pub mod sync;
 pub use apply::{ApplyResult, apply_sync};
 pub use bib::{BibRecord, format_bib_entry, parse_bib, replace_bib_entries};
 pub use doctor::{DoctorIssue, DoctorIssueKind, DoctorReport, run_doctor};
+pub use duplicates::{
+    DuplicateMatch, DuplicatePair, MatchReason, MatchStrength, find_library_duplicates,
+    find_matches,
+};
 pub use error::{CoreError, Result};
 pub use id::{EntryId, ProjectId};
 pub use model::{
@@ -26,6 +31,8 @@ pub use sync::{FieldConflict, SyncAction, SyncItem, SyncPlan, SyncSummary, plan_
 
 #[cfg(test)]
 mod apply_tests;
+#[cfg(test)]
+mod duplicates_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

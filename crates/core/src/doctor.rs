@@ -1,3 +1,4 @@
+use crate::duplicates::{MatchReason, MatchStrength, find_library_duplicates};
 use crate::error::Result;
 use crate::id::{EntryId, ProjectId};
 use crate::store::LibraryStore;
@@ -26,6 +27,12 @@ pub enum DoctorIssueKind {
     MissingNote {
         entry_id: EntryId,
         path: PathBuf,
+    },
+    PotentialDuplicate {
+        first: EntryId,
+        second: EntryId,
+        strength: MatchStrength,
+        reasons: Vec<MatchReason>,
     },
 }
 
@@ -100,6 +107,17 @@ pub fn run_doctor(store: &dyn LibraryStore) -> Result<DoctorReport> {
                 });
             }
         }
+    }
+
+    for pair in find_library_duplicates(&entries) {
+        issues.push(DoctorIssue {
+            kind: DoctorIssueKind::PotentialDuplicate {
+                first: pair.first,
+                second: pair.second,
+                strength: pair.strength,
+                reasons: pair.reasons,
+            },
+        });
     }
 
     Ok(DoctorReport {
