@@ -13,7 +13,13 @@ status-help-projects = j/k: navigate  s/Enter: inspect sync  ,: prefs  ?: help
 status-help-sync = j/k: navigate  a: apply staged choices  ?: help  Esc: back
 status-help-merge = j/k: field  ←/g: global  →/p: project  Enter: stage merged  Esc: cancel
 status-help-overlay = j/k: navigate  ←/→/Enter: change  Esc: close
-status-healthy = Healthy: { $entries } entries, { $projects } projects
+status-healthy = Healthy: { $entries ->
+    [one] { $entries } entry
+   *[other] { $entries } entries
+}, { $projects ->
+    [one] { $projects } project
+   *[other] { $projects } projects
+}
 status-issues = { $count ->
     [one] { $count } issue found
    *[other] { $count } issues found

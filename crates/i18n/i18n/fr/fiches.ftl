@@ -13,7 +13,15 @@ status-help-projects = j/k : naviguer  s/Entrée : voir synchro  , : prefs  ? : 
 status-help-sync = j/k : naviguer  a : appliquer les choix  ? : aide  Échap : retour
 status-help-merge = j/k : champ  ←/g : globale  →/p : projet  Entrée : valider  Échap : annuler
 status-help-overlay = j/k : naviguer  ←/→/Entrée : changer  Échap : fermer
-status-healthy = Sain : { $entries } références, { $projects } projets
+status-healthy = Sain : { $entries ->
+    [0] aucune référence
+    [one] { $entries } référence
+   *[other] { $entries } références
+}, { $projects ->
+    [0] aucun projet
+    [one] { $projects } projet
+   *[other] { $projects } projets
+}
 status-issues = { $count ->
     [0] Aucun problème détecté
     [one] { $count } problème détecté

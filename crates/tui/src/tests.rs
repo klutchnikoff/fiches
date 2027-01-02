@@ -54,7 +54,7 @@ fn renders_all_tabs_without_bidi_isolates() {
         (Tab::Library, "/tmp/thesis/bib.bib"),
         (Tab::Library, "Key: Wiles1995a"),
         (Tab::Projects, "Paper"),
-        (Tab::Doctor, "Healthy: 1 entries, 2 projects"),
+        (Tab::Doctor, "Healthy: 1 entry, 2 projects"),
     ] {
         app.tab = tab;
         terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
