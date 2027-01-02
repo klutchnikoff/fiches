@@ -115,6 +115,20 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
         if let Some(doi) = &m.identifiers.doi {
             lines.push(labeled(&tr!("label-doi"), doi));
         }
+
+        let usages = app.projects_for_entry(entry.id);
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            format!("{}:", tr!("label-used-in")),
+            Style::default().add_modifier(Modifier::BOLD),
+        )));
+        if usages.is_empty() {
+            lines.push(Line::from(format!("  {}", tr!("empty-used-in"))));
+        } else {
+            for (project, citekey) in usages {
+                lines.push(Line::from(format!("  - {} ({citekey})", project.name)));
+            }
+        }
     }
     let detail = Paragraph::new(lines)
         .block(Block::default().borders(Borders::ALL))

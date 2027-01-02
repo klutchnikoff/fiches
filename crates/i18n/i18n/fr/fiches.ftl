@@ -30,3 +30,5 @@ label-mappings = { $count ->
 }
 label-status-ok = OK
 label-status-missing = Introuvable
+label-used-in = Utilisée dans
+empty-used-in = Liée à aucun projet.

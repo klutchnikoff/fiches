@@ -1,4 +1,4 @@
-use fiches_core::{DoctorReport, Entry, LibraryStore, ProjectLink, Result, run_doctor};
+use fiches_core::{DoctorReport, Entry, EntryId, LibraryStore, ProjectLink, Result, run_doctor};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -104,6 +104,20 @@ impl App {
 
     pub fn current_project(&self) -> Option<&ProjectLink> {
         self.projects.get(self.selected_project)
+    }
+
+    /// Return all linked projects referencing `entry_id`, paired with each
+    /// project's local `citekey`.
+    pub fn projects_for_entry(&self, entry_id: EntryId) -> Vec<(&ProjectLink, &str)> {
+        let mut matches = Vec::new();
+        for project in &self.projects {
+            for (citekey, link) in &project.mappings {
+                if link.entry_id == entry_id {
+                    matches.push((project, citekey.as_str()));
+                }
+            }
+        }
+        matches
     }
 }
 
