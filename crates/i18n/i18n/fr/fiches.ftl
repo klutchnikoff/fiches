@@ -5,13 +5,14 @@ tab-projects = Projets
 tab-acquire = Acquérir
 tab-doctor = Diagnostic
 
-status-help = q : quitter  Tab : changer de vue  j/k : naviguer  / : rechercher  a : acquérir
+status-help = q : quitter  Tab : vue  j/k : naviguer  / : rechercher  a : acquérir  , : prefs  ? : aide
 status-help-search = Entrée : valider  Échap : effacer  Retour : supprimer
 status-help-acquire-input = Entrée : rechercher  Échap : annuler  Retour : supprimer
-status-help-acquire = i : éditer la requête  j/k : naviguer  Entrée : ajouter  Tab : vue
-status-help-projects = j/k : naviguer  s/Entrée : voir synchro  Tab : vue  q : quitter
-status-help-sync = j/k : naviguer  a : appliquer les choix  Échap : retour
+status-help-acquire = i : éditer la requête  j/k : naviguer  Entrée : ajouter  ? : aide
+status-help-projects = j/k : naviguer  s/Entrée : voir synchro  , : prefs  ? : aide
+status-help-sync = j/k : naviguer  a : appliquer les choix  ? : aide  Échap : retour
 status-help-merge = j/k : champ  ←/g : globale  →/p : projet  Entrée : valider  Échap : annuler
+status-help-overlay = j/k : naviguer  ←/→/Entrée : changer  Échap : fermer
 status-healthy = Sain : { $entries } références, { $projects } projets
 status-issues = { $count ->
     [0] Aucun problème détecté
@@ -94,3 +95,32 @@ sync-action-conflict = Conflit
 sync-action-new = Nouvelle dans le projet
 sync-action-missing-project = Absente du projet
 sync-action-missing-library = Absente de la bibliothèque
+
+label-untitled = (sans titre)
+
+help-title = Raccourcis clavier
+help-global-heading = Global
+help-tab-heading = Vue courante
+help-quit = Quitter
+help-tabs = Changer d'onglet
+help-nav = Déplacer la sélection
+help-search = Rechercher dans la bibliothèque
+help-acquire = Ouvrir l'onglet Acquérir
+help-prefs = Ouvrir les préférences
+help-help = Afficher/masquer cette aide
+help-sync-open = Ouvrir la synchro du projet
+help-sync-apply = Appliquer les choix
+help-sync-global = Garder la version Globale
+help-sync-project = Prendre la version Projet
+help-sync-ignore = Ignorer l'entrée
+help-sync-merge = Ouvrir la fusion 3 voies
+help-acquire-edit = Éditer la requête
+help-acquire-add = Ajouter le résultat sélectionné
+help-back = Retour / fermer
+
+prefs-title = Préférences
+prefs-theme = Thème
+prefs-language = Langue
+prefs-lang-auto = Auto (système)
+prefs-lang-en = English
+prefs-lang-fr = Français
