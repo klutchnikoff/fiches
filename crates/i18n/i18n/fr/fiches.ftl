@@ -13,7 +13,15 @@ status-help-projects = j/k : naviguer  s/Entrée : voir synchro  , : prefs  ? : 
 status-help-sync = j/k : naviguer  a : appliquer les choix  ? : aide  Échap : retour
 status-help-merge = j/k : champ  ←/g : globale  →/p : projet  Entrée : valider  Échap : annuler
 status-help-overlay = j/k : naviguer  ←/→/Entrée : changer  Échap : fermer
-status-healthy = Sain : { $entries } références, { $projects } projets
+status-healthy = Sain : { $entries ->
+    [0] aucune référence
+    [one] { $entries } référence
+   *[other] { $entries } références
+}, { $projects ->
+    [0] aucun projet
+    [one] { $projects } projet
+   *[other] { $projects } projets
+}
 status-issues = { $count ->
     [0] Aucun problème détecté
     [one] { $count } problème détecté
@@ -30,6 +38,7 @@ label-year = Année
 label-type = Type
 label-doi = DOI
 label-pages = Pages
+label-project = Projet
 label-project-path = Chemin
 label-mappings = { $count ->
     [0] Aucune correspondance
@@ -48,6 +57,48 @@ label-status-changes = { $count ->
    *[other] { $count } diffs.
 }
 label-sync-status = État
+project-entries-count = { $count ->
+    [0] Aucune fiche
+    [one] { $count } fiche
+   *[other] { $count } fiches
+}
+project-entries-linked = { $count ->
+    [one] { $count } dans la bibliothèque globale
+   *[other] { $count } dans la bibliothèque globale
+}
+project-entries-duplicates = { $count ->
+    [one] { $count } doublon potentiel
+   *[other] { $count } doublons potentiels
+}
+project-entries-new = { $count ->
+    [one] { $count } nouvelle
+   *[other] { $count } nouvelles
+}
+project-status-action-needed = Action requise (s / Entrée pour ouvrir la synchro)
+project-action-conflicts = { $count ->
+    [one] { $count } conflit à trancher
+   *[other] { $count } conflits à trancher
+}
+project-action-pull = { $count ->
+    [one] { $count } modification à importer du projet vers la globale
+   *[other] { $count } modifications à importer du projet vers la globale
+}
+project-action-push = { $count ->
+    [one] { $count } modification à exporter de la globale vers le projet
+   *[other] { $count } modifications à exporter de la globale vers le projet
+}
+project-action-merged = { $count ->
+    [one] { $count } fusion automatique prête
+   *[other] { $count } fusions automatiques prêtes
+}
+project-action-missing-project = { $count ->
+    [one] { $count } fiche absente du projet
+   *[other] { $count } fiches absentes du projet
+}
+project-action-missing-library = { $count ->
+    [one] { $count } fiche absente de la bibliothèque globale
+   *[other] { $count } fiches absentes de la bibliothèque globale
+}
 label-used-in = Utilisée dans
 empty-used-in = Liée à aucun projet.
 label-citekey = Clé

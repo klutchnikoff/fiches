@@ -54,7 +54,7 @@ fn renders_all_tabs_without_bidi_isolates() {
         (Tab::Library, "/tmp/thesis/bib.bib"),
         (Tab::Library, "Key: Wiles1995a"),
         (Tab::Projects, "Paper"),
-        (Tab::Doctor, "Healthy: 1 entries, 2 projects"),
+        (Tab::Doctor, "Healthy: 1 entry, 2 projects"),
     ] {
         app.tab = tab;
         terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
@@ -245,14 +245,22 @@ fn projects_tab_surfaces_conflicts_and_pending_changes() {
     let thesis_id = app.projects[1].id;
     app.project_statuses.insert(
         paper_id,
-        ProjectStatus::Summary(SyncSummary {
-            conflicts: 1,
-            pull_from_project: 2,
-            ..SyncSummary::default()
-        }),
+        ProjectStatus::Summary {
+            summary: SyncSummary {
+                conflicts: 1,
+                pull_from_project: 2,
+                ..SyncSummary::default()
+            },
+            possible_duplicates: 0,
+        },
     );
-    app.project_statuses
-        .insert(thesis_id, ProjectStatus::Summary(SyncSummary::default()));
+    app.project_statuses.insert(
+        thesis_id,
+        ProjectStatus::Summary {
+            summary: SyncSummary::default(),
+            possible_duplicates: 0,
+        },
+    );
     app.tab = Tab::Projects;
 
     let backend = TestBackend::new(110, 24);
@@ -261,8 +269,8 @@ fn projects_tab_surfaces_conflicts_and_pending_changes() {
     let screen = buffer_text(&terminal);
     assert!(screen.contains("[1 conflict] Paper"));
     assert!(screen.contains("[OK] Thesis"));
-    assert!(screen.contains("1 conflict"));
-    assert!(screen.contains("2 → Global"));
+    assert!(screen.contains("1 conflict to resolve"));
+    assert!(screen.contains("2 changes to import from project to global"));
 }
 
 #[test]
@@ -338,4 +346,28 @@ fn help_and_preferences_overlays_render_and_toggle_theme() {
 
     app.update(Action::CloseOverlay);
     assert_eq!(app.overlay, None);
+}
+
+#[test]
+fn acquire_query_editor_supports_cursor_movement_and_utf8() {
+    let mut app = sample_app();
+    app.update(Action::OpenAcquire);
+    for ch in ['é', 'c', 'l', 'a'] {
+        app.update(Action::AcquireInput(ch));
+    }
+    assert_eq!(app.acquire_query, "écla");
+    assert_eq!(app.acquire_cursor, 4);
+
+    app.update(Action::AcquireCursorLeft);
+    app.update(Action::AcquireCursorLeft);
+    app.update(Action::AcquireInput('o'));
+    assert_eq!(app.acquire_query, "écola");
+
+    app.update(Action::AcquireCursorHome);
+    app.update(Action::AcquireDelete);
+    assert_eq!(app.acquire_query, "cola");
+
+    app.update(Action::AcquireCursorEnd);
+    app.update(Action::AcquireBackspace);
+    assert_eq!(app.acquire_query, "col");
 }

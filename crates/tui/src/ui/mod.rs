@@ -12,7 +12,8 @@ use acquire::draw_acquire;
 use fiches_core::DoctorIssueKind;
 use fiches_i18n::tr;
 use format::{
-    duplicate_strength_label, entry_display_label, format_reasons, labeled, project_path_line,
+    duplicate_strength_label, entry_display_label, format_reasons, labeled_colored,
+    project_path_line,
 };
 use overlays::{draw_help_overlay, draw_preferences_overlay};
 use ratatui::Frame;
@@ -21,7 +22,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs, Wrap};
 use sync::{
-    draw_field_merge_view, draw_sync_view, project_status_badge, project_status_detail_line,
+    draw_field_merge_view, draw_sync_view, project_status_badge, project_status_detail_lines,
 };
 
 pub fn draw(app: &App, frame: &mut Frame) {
@@ -142,14 +143,27 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
     let items: Vec<ListItem> = filtered
         .iter()
         .map(|entry| {
+            let mut spans = Vec::new();
+            if let Some(first) = entry.metadata.authors.first() {
+                spans.push(Span::styled(
+                    first.family.clone(),
+                    Style::default().fg(theme.global),
+                ));
+                if entry.metadata.authors.len() > 1 {
+                    spans.push(Span::styled(" ...", Style::default().fg(theme.muted)));
+                }
+                spans.push(Span::raw(" "));
+            }
+            if let Some(date) = entry.metadata.date {
+                spans.push(Span::styled(
+                    format!("({}) ", date.year),
+                    Style::default().fg(theme.base),
+                ));
+            }
             let untitled = tr!("label-untitled");
             let title = entry.metadata.title.as_deref().unwrap_or(&untitled);
-            let year = entry
-                .metadata
-                .date
-                .map(|d| format!(" ({})", d.year))
-                .unwrap_or_default();
-            ListItem::new(format!("{title}{year}"))
+            spans.push(Span::raw(title.to_string()));
+            ListItem::new(Line::from(spans))
         })
         .collect();
     let list = List::new(items)
@@ -168,7 +182,7 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
     if let Some(entry) = app.current_entry() {
         let m = &entry.metadata;
         if let Some(title) = &m.title {
-            lines.push(labeled(&tr!("label-title"), title));
+            lines.push(labeled_colored(&tr!("label-title"), title, theme.field));
         }
         if !m.authors.is_empty() {
             let authors = m
@@ -177,36 +191,63 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
                 .map(|a| a.display_name())
                 .collect::<Vec<_>>()
                 .join(", ");
-            lines.push(labeled(&tr!("label-authors"), &authors));
+            lines.push(labeled_colored(
+                &tr!("label-authors"),
+                &authors,
+                theme.field,
+            ));
         }
         if let Some(date) = m.date {
-            lines.push(labeled(&tr!("label-year"), &date.to_string()));
+            lines.push(labeled_colored(
+                &tr!("label-year"),
+                &date.to_string(),
+                theme.field,
+            ));
         }
-        lines.push(labeled(&tr!("label-type"), &format!("{:?}", m.entry_type)));
+        lines.push(labeled_colored(
+            &tr!("label-type"),
+            &format!("{:?}", m.entry_type),
+            theme.field,
+        ));
         if let Some(pages) = &m.page_range {
-            lines.push(labeled(&tr!("label-pages"), pages));
+            lines.push(labeled_colored(&tr!("label-pages"), pages, theme.field));
         }
         if let Some(doi) = &m.identifiers.doi {
-            lines.push(labeled(&tr!("label-doi"), doi));
+            lines.push(labeled_colored(&tr!("label-doi"), doi, theme.field));
         }
 
         let usages = app.projects_for_entry(entry.id);
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             format!("{}:", tr!("label-used-in")),
-            Style::default().add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
         )));
         if usages.is_empty() {
-            lines.push(Line::from(format!("  {}", tr!("empty-used-in"))));
+            lines.push(Line::from(Span::styled(
+                format!("  {}", tr!("empty-used-in")),
+                Style::default().fg(theme.muted),
+            )));
         } else {
-            for (project, citekey) in usages {
-                lines.push(project_path_line(&project.bib_path, theme));
+            let project_label = tr!("label-project");
+            let citekey_label = tr!("label-citekey");
+            for (idx, (project, citekey)) in usages.iter().enumerate() {
+                if idx > 0 {
+                    lines.push(Line::from(""));
+                }
+                lines.push(project_path_line(
+                    &project_label,
+                    &project.name,
+                    &project.bib_path,
+                    theme,
+                ));
                 lines.push(Line::from(vec![
                     Span::styled(
-                        format!("    {}: ", tr!("label-citekey")),
+                        format!("    {citekey_label}: "),
                         Style::default().fg(theme.muted),
                     ),
-                    Span::raw(citekey.to_string()),
+                    Span::raw((*citekey).to_string()),
                 ]));
             }
         }
@@ -269,17 +310,14 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
 
     let mut lines = Vec::new();
     if let Some(project) = app.current_project() {
-        lines.push(labeled(
+        lines.push(labeled_colored(
             &tr!("label-project-path"),
             &project.bib_path.display().to_string(),
+            theme.field,
         ));
-        lines.push(Line::from(tr!(
-            "label-mappings",
-            count = project.mappings.len()
-        )));
         if let Some(status) = app.project_statuses.get(&project.id) {
             lines.push(Line::from(""));
-            lines.push(project_status_detail_line(status, theme));
+            lines.extend(project_status_detail_lines(status, theme));
         }
     }
     let detail = Paragraph::new(lines)

@@ -20,11 +20,11 @@ pub(super) fn project_status_badge(
     match status {
         None | Some(ProjectStatus::Missing) => (tr!("label-status-missing"), theme.conflict),
         Some(ProjectStatus::ParseError(_)) => (tr!("label-status-error"), theme.conflict),
-        Some(ProjectStatus::Summary(s)) if s.conflicts > 0 => (
+        Some(ProjectStatus::Summary { summary: s, .. }) if s.conflicts > 0 => (
             tr!("label-status-conflicts", count = s.conflicts),
             theme.conflict,
         ),
-        Some(ProjectStatus::Summary(s)) => {
+        Some(ProjectStatus::Summary { summary: s, .. }) => {
             let pending = ProjectStatus::pending_changes(s);
             if pending > 0 {
                 (tr!("label-status-changes", count = pending), theme.project)
@@ -35,68 +35,148 @@ pub(super) fn project_status_badge(
     }
 }
 
-pub(super) fn project_status_detail_line(status: &ProjectStatus, theme: Theme) -> Line<'static> {
-    let mut spans = vec![Span::styled(
-        format!("{}: ", tr!("label-sync-status")),
-        Style::default().add_modifier(Modifier::BOLD),
-    )];
+pub(super) fn project_status_detail_lines(
+    status: &ProjectStatus,
+    theme: Theme,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
     match status {
         ProjectStatus::Missing => {
-            spans.push(Span::styled(
-                tr!("label-status-missing"),
-                Style::default().fg(theme.conflict),
-            ));
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("{}: ", tr!("label-sync-status")),
+                    Style::default()
+                        .fg(theme.field)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    tr!("label-status-missing"),
+                    Style::default().fg(theme.conflict),
+                ),
+            ]));
         }
         ProjectStatus::ParseError(err) => {
-            spans.push(Span::styled(
-                err.clone(),
-                Style::default().fg(theme.conflict),
-            ));
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("{}: ", tr!("label-sync-status")),
+                    Style::default()
+                        .fg(theme.field)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(err.clone(), Style::default().fg(theme.conflict)),
+            ]));
         }
-        ProjectStatus::Summary(s) => {
-            let pending = ProjectStatus::pending_changes(s);
-            if s.conflicts == 0 && pending == 0 {
-                spans.push(Span::styled(
-                    tr!("sync-clean"),
-                    Style::default().fg(theme.merge),
+        ProjectStatus::Summary {
+            summary: s,
+            possible_duplicates,
+        } => {
+            let linked =
+                s.unchanged + s.merged + s.pull_from_project + s.push_to_project + s.conflicts;
+            let truly_new = s.new_in_project.saturating_sub(*possible_duplicates);
+            let total = linked + s.new_in_project;
+            lines.push(Line::from(Span::styled(
+                tr!("project-entries-count", count = total),
+                Style::default()
+                    .fg(theme.field)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            if linked > 0 {
+                lines.push(bullet_line(
+                    tr!("project-entries-linked", count = linked),
+                    theme.global,
                 ));
+            }
+            if *possible_duplicates > 0 {
+                lines.push(bullet_line(
+                    tr!("project-entries-duplicates", count = *possible_duplicates),
+                    theme.project,
+                ));
+            }
+            if truly_new > 0 {
+                lines.push(bullet_line(
+                    tr!("project-entries-new", count = truly_new),
+                    theme.muted,
+                ));
+            }
+
+            lines.push(Line::from(""));
+            let pending = ProjectStatus::pending_changes(s);
+            let label = Span::styled(
+                format!("{}: ", tr!("label-sync-status")),
+                Style::default()
+                    .fg(theme.field)
+                    .add_modifier(Modifier::BOLD),
+            );
+            if s.conflicts == 0 && pending == 0 {
+                lines.push(Line::from(vec![
+                    label,
+                    Span::styled(tr!("sync-clean"), Style::default().fg(theme.merge)),
+                ]));
             } else {
+                lines.push(Line::from(vec![
+                    label,
+                    Span::styled(
+                        tr!("project-status-action-needed"),
+                        Style::default().fg(if s.conflicts > 0 {
+                            theme.conflict
+                        } else {
+                            theme.project
+                        }),
+                    ),
+                ]));
                 if s.conflicts > 0 {
-                    spans.push(Span::styled(
-                        format!("{}  ", tr!("label-status-conflicts", count = s.conflicts)),
-                        Style::default()
-                            .fg(theme.conflict)
-                            .add_modifier(Modifier::BOLD),
+                    lines.push(bullet_line(
+                        tr!("project-action-conflicts", count = s.conflicts),
+                        theme.conflict,
                     ));
                 }
                 if s.pull_from_project > 0 {
-                    spans.push(Span::styled(
-                        format!("{} {}  ", s.pull_from_project, tr!("sync-badge-to-global")),
-                        Style::default().fg(theme.global),
+                    lines.push(bullet_line(
+                        tr!("project-action-pull", count = s.pull_from_project),
+                        theme.global,
                     ));
                 }
                 if s.push_to_project > 0 {
-                    spans.push(Span::styled(
-                        format!("{} {}  ", s.push_to_project, tr!("sync-badge-to-project")),
-                        Style::default().fg(theme.project),
+                    lines.push(bullet_line(
+                        tr!("project-action-push", count = s.push_to_project),
+                        theme.project,
                     ));
                 }
                 if s.merged > 0 {
-                    spans.push(Span::styled(
-                        format!("{} {}  ", s.merged, tr!("sync-badge-merged")),
-                        Style::default().fg(theme.merge),
+                    lines.push(bullet_line(
+                        tr!("project-action-merged", count = s.merged),
+                        theme.merge,
                     ));
                 }
-                if s.new_in_project > 0 {
-                    spans.push(Span::styled(
-                        format!("{} {}  ", s.new_in_project, tr!("sync-badge-new")),
-                        Style::default().fg(theme.project),
+                if s.missing_from_project > 0 {
+                    lines.push(bullet_line(
+                        tr!(
+                            "project-action-missing-project",
+                            count = s.missing_from_project
+                        ),
+                        theme.muted,
+                    ));
+                }
+                if s.missing_from_library > 0 {
+                    lines.push(bullet_line(
+                        tr!(
+                            "project-action-missing-library",
+                            count = s.missing_from_library
+                        ),
+                        theme.conflict,
                     ));
                 }
             }
         }
     }
-    Line::from(spans)
+    lines
+}
+
+fn bullet_line(text: String, color: Color) -> Line<'static> {
+    Line::from(vec![
+        Span::raw("  • "),
+        Span::styled(text, Style::default().fg(color)),
+    ])
 }
 
 pub(super) fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {

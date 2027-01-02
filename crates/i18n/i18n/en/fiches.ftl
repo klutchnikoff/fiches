@@ -13,7 +13,13 @@ status-help-projects = j/k: navigate  s/Enter: inspect sync  ,: prefs  ?: help
 status-help-sync = j/k: navigate  a: apply staged choices  ?: help  Esc: back
 status-help-merge = j/k: field  ←/g: global  →/p: project  Enter: stage merged  Esc: cancel
 status-help-overlay = j/k: navigate  ←/→/Enter: change  Esc: close
-status-healthy = Healthy: { $entries } entries, { $projects } projects
+status-healthy = Healthy: { $entries ->
+    [one] { $entries } entry
+   *[other] { $entries } entries
+}, { $projects ->
+    [one] { $projects } project
+   *[other] { $projects } projects
+}
 status-issues = { $count ->
     [one] { $count } issue found
    *[other] { $count } issues found
@@ -29,6 +35,7 @@ label-year = Year
 label-type = Type
 label-doi = DOI
 label-pages = Pages
+label-project = Project
 label-project-path = Path
 label-mappings = { $count ->
     [one] { $count } mapping
@@ -46,6 +53,47 @@ label-status-changes = { $count ->
    *[other] { $count } changes
 }
 label-sync-status = Status
+project-entries-count = { $count ->
+    [one] { $count } entry
+   *[other] { $count } entries
+}
+project-entries-linked = { $count ->
+    [one] { $count } in global library
+   *[other] { $count } in global library
+}
+project-entries-duplicates = { $count ->
+    [one] { $count } possible duplicate
+   *[other] { $count } possible duplicates
+}
+project-entries-new = { $count ->
+    [one] { $count } new
+   *[other] { $count } new
+}
+project-status-action-needed = Action required (press s / Enter to open sync)
+project-action-conflicts = { $count ->
+    [one] { $count } conflict to resolve
+   *[other] { $count } conflicts to resolve
+}
+project-action-pull = { $count ->
+    [one] { $count } change to import from project to global
+   *[other] { $count } changes to import from project to global
+}
+project-action-push = { $count ->
+    [one] { $count } change to export from global to project
+   *[other] { $count } changes to export from global to project
+}
+project-action-merged = { $count ->
+    [one] { $count } automatic merge ready
+   *[other] { $count } automatic merges ready
+}
+project-action-missing-project = { $count ->
+    [one] { $count } entry missing from project
+   *[other] { $count } entries missing from project
+}
+project-action-missing-library = { $count ->
+    [one] { $count } entry missing from global library
+   *[other] { $count } entries missing from global library
+}
 label-used-in = Used in
 empty-used-in = Not linked to any project.
 label-citekey = Key

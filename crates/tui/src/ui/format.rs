@@ -200,6 +200,16 @@ pub(crate) fn inline_diff_spans(
     (build(&old_chars, old_color), build(&new_chars, new_color))
 }
 
+pub(super) fn labeled_colored(label: &str, value: &str, color: Color) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            format!("{label}: "),
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(value.to_string()),
+    ])
+}
+
 pub(super) fn labeled(label: &str, value: &str) -> Line<'static> {
     Line::from(vec![
         Span::styled(
@@ -252,35 +262,20 @@ pub(super) fn format_reasons(reasons: &[MatchReason]) -> String {
         .join(", ")
 }
 
-/// Format a project `.bib` path with dimmed prefix/filename and highlighted
-/// parent directory name.
-pub(super) fn project_path_line(path: &Path, theme: Theme) -> Line<'static> {
+/// Format a project usage header with the project name highlighted and its
+/// `.bib` path dimmed uniformly.
+pub(super) fn project_path_line(
+    label: &str,
+    name: &str,
+    path: &Path,
+    theme: Theme,
+) -> Line<'static> {
     let dim = Style::default().fg(theme.muted);
     let highlight = Style::default()
         .fg(theme.project)
         .add_modifier(Modifier::BOLD);
-
-    let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
-        return Line::from(Span::styled(format!("  {}", path.display()), highlight));
-    };
-    let Some(parent) = path.parent() else {
-        return Line::from(Span::styled(format!("  {file_name}"), highlight));
-    };
-    let Some(dir_name) = parent.file_name().and_then(|s| s.to_str()) else {
-        return Line::from(vec![
-            Span::styled("  ", dim),
-            Span::styled(path.display().to_string(), highlight),
-        ]);
-    };
-
-    let prefix = match parent.parent().and_then(|p| p.to_str()) {
-        Some("") | None => String::new(),
-        Some("/") => "/".to_string(),
-        Some(p) => format!("{p}/"),
-    };
     Line::from(vec![
-        Span::styled(format!("  {prefix}"), dim),
-        Span::styled(dir_name.to_string(), highlight),
-        Span::styled(format!("/{file_name}"), dim),
+        Span::styled(format!("  {label} {name}"), highlight),
+        Span::styled(format!("  {}", path.display()), dim),
     ])
 }
