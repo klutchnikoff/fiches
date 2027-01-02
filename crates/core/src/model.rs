@@ -159,6 +159,73 @@ pub struct Metadata {
     pub identifiers: Identifiers,
 }
 
+/// Canonical list of synchronizable fields on [`Metadata`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetadataField {
+    EntryType,
+    Title,
+    Authors,
+    Editors,
+    Date,
+    Container,
+    Publisher,
+    PageRange,
+    Volume,
+    Issue,
+    Edition,
+    Version,
+    Language,
+    Url,
+    Identifiers,
+}
+
+impl MetadataField {
+    pub const ALL: [Self; 15] = [
+        Self::EntryType,
+        Self::Title,
+        Self::Authors,
+        Self::Editors,
+        Self::Date,
+        Self::Container,
+        Self::Publisher,
+        Self::PageRange,
+        Self::Volume,
+        Self::Issue,
+        Self::Edition,
+        Self::Version,
+        Self::Language,
+        Self::Url,
+        Self::Identifiers,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::EntryType => "entry_type",
+            Self::Title => "title",
+            Self::Authors => "authors",
+            Self::Editors => "editors",
+            Self::Date => "date",
+            Self::Container => "container",
+            Self::Publisher => "publisher",
+            Self::PageRange => "page_range",
+            Self::Volume => "volume",
+            Self::Issue => "issue",
+            Self::Edition => "edition",
+            Self::Version => "version",
+            Self::Language => "language",
+            Self::Url => "url",
+            Self::Identifiers => "identifiers",
+        }
+    }
+}
+
+impl fmt::Display for MetadataField {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 impl Metadata {
     pub fn new(entry_type: EntryType) -> Self {
         Self {
@@ -178,6 +245,53 @@ impl Metadata {
             url: None,
             identifiers: Identifiers::default(),
         }
+    }
+
+    pub fn field_eq(&self, other: &Self, field: MetadataField) -> bool {
+        match field {
+            MetadataField::EntryType => self.entry_type == other.entry_type,
+            MetadataField::Title => self.title == other.title,
+            MetadataField::Authors => self.authors == other.authors,
+            MetadataField::Editors => self.editors == other.editors,
+            MetadataField::Date => self.date == other.date,
+            MetadataField::Container => self.container == other.container,
+            MetadataField::Publisher => self.publisher == other.publisher,
+            MetadataField::PageRange => self.page_range == other.page_range,
+            MetadataField::Volume => self.volume == other.volume,
+            MetadataField::Issue => self.issue == other.issue,
+            MetadataField::Edition => self.edition == other.edition,
+            MetadataField::Version => self.version == other.version,
+            MetadataField::Language => self.language == other.language,
+            MetadataField::Url => self.url == other.url,
+            MetadataField::Identifiers => self.identifiers == other.identifiers,
+        }
+    }
+
+    pub fn copy_field_from(&mut self, source: &Self, field: MetadataField) {
+        match field {
+            MetadataField::EntryType => self.entry_type = source.entry_type,
+            MetadataField::Title => self.title = source.title.clone(),
+            MetadataField::Authors => self.authors = source.authors.clone(),
+            MetadataField::Editors => self.editors = source.editors.clone(),
+            MetadataField::Date => self.date = source.date,
+            MetadataField::Container => self.container = source.container.clone(),
+            MetadataField::Publisher => self.publisher = source.publisher.clone(),
+            MetadataField::PageRange => self.page_range = source.page_range.clone(),
+            MetadataField::Volume => self.volume = source.volume.clone(),
+            MetadataField::Issue => self.issue = source.issue.clone(),
+            MetadataField::Edition => self.edition = source.edition.clone(),
+            MetadataField::Version => self.version = source.version.clone(),
+            MetadataField::Language => self.language = source.language.clone(),
+            MetadataField::Url => self.url = source.url.clone(),
+            MetadataField::Identifiers => self.identifiers = source.identifiers.clone(),
+        }
+    }
+
+    pub fn differing_fields(&self, other: &Self) -> Vec<MetadataField> {
+        MetadataField::ALL
+            .into_iter()
+            .filter(|&field| !self.field_eq(other, field))
+            .collect()
     }
 }
 

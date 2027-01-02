@@ -296,7 +296,7 @@ fn build_sync_detail_lines(app: &App, view: &SyncView, theme: Theme) -> Vec<Line
                     show_field_merge = diffs.len() >= 2;
                     for (field, old_val, new_val) in diffs {
                         lines.push(Line::from(Span::styled(
-                            field,
+                            field.as_str(),
                             Style::default()
                                 .fg(theme.field)
                                 .add_modifier(Modifier::BOLD),

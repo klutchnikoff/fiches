@@ -1,8 +1,8 @@
 use crate::app::App;
 use crate::theme::Theme;
 use fiches_core::{
-    Container, EntryId, EntryType, Identifiers, MatchReason, MatchStrength, Metadata, PartialDate,
-    Person, Publisher,
+    Container, EntryId, Identifiers, MatchReason, MatchStrength, Metadata, MetadataField,
+    PartialDate, Person, Publisher,
 };
 use fiches_i18n::tr;
 use ratatui::style::{Color, Modifier, Style};
@@ -13,35 +13,38 @@ use std::path::Path;
 pub(crate) fn diff_metadata_fields(
     before: &Metadata,
     after: &Metadata,
-) -> Vec<(&'static str, String, String)> {
-    let mut diffs = Vec::new();
-    macro_rules! check {
-        ($field:ident, $fmt:expr) => {
-            if before.$field != after.$field {
-                diffs.push((
-                    stringify!($field),
-                    $fmt(&before.$field),
-                    $fmt(&after.$field),
-                ));
-            }
-        };
+) -> Vec<(MetadataField, String, String)> {
+    before
+        .differing_fields(after)
+        .into_iter()
+        .map(|field| {
+            (
+                field,
+                format_metadata_field(before, field),
+                format_metadata_field(after, field),
+            )
+        })
+        .collect()
+}
+
+fn format_metadata_field(meta: &Metadata, field: MetadataField) -> String {
+    match field {
+        MetadataField::EntryType => format!("{:?}", meta.entry_type),
+        MetadataField::Title => fmt_opt_str(&meta.title),
+        MetadataField::Authors => fmt_people(&meta.authors),
+        MetadataField::Editors => fmt_people(&meta.editors),
+        MetadataField::Date => fmt_opt_date(&meta.date),
+        MetadataField::Container => fmt_opt_container(&meta.container),
+        MetadataField::Publisher => fmt_opt_publisher(&meta.publisher),
+        MetadataField::PageRange => fmt_opt_str(&meta.page_range),
+        MetadataField::Volume => fmt_opt_str(&meta.volume),
+        MetadataField::Issue => fmt_opt_str(&meta.issue),
+        MetadataField::Edition => fmt_opt_str(&meta.edition),
+        MetadataField::Version => fmt_opt_str(&meta.version),
+        MetadataField::Language => fmt_opt_str(&meta.language),
+        MetadataField::Url => fmt_opt_str(&meta.url),
+        MetadataField::Identifiers => fmt_identifiers(&meta.identifiers),
     }
-    check!(entry_type, |v: &EntryType| format!("{v:?}"));
-    check!(title, fmt_opt_str);
-    check!(authors, fmt_people);
-    check!(editors, fmt_people);
-    check!(date, fmt_opt_date);
-    check!(container, fmt_opt_container);
-    check!(publisher, fmt_opt_publisher);
-    check!(page_range, fmt_opt_str);
-    check!(volume, fmt_opt_str);
-    check!(issue, fmt_opt_str);
-    check!(edition, fmt_opt_str);
-    check!(version, fmt_opt_str);
-    check!(language, fmt_opt_str);
-    check!(url, fmt_opt_str);
-    check!(identifiers, fmt_identifiers);
-    diffs
 }
 
 fn fmt_opt_str(value: &Option<String>) -> String {
