@@ -114,3 +114,23 @@ fn cli_links_syncs_detects_move_and_relinks_project() {
         .unwrap();
     assert!(doctor_fixed.status.success());
 }
+
+#[test]
+fn cli_link_infers_parent_directory_name_for_relative_bib_path() {
+    let dir = tempdir().unwrap();
+    let library = dir.path().join("library");
+    let project_dir = dir.path().join("my-article");
+    fs::create_dir_all(&project_dir).unwrap();
+    fs::write(project_dir.join("bib.bib"), "").unwrap();
+
+    let link_out = fiches_bin()
+        .current_dir(&project_dir)
+        .args(["--library"])
+        .arg(&library)
+        .args(["link", "./bib.bib", "--json"])
+        .output()
+        .unwrap();
+    assert!(link_out.status.success());
+    let project: serde_json::Value = serde_json::from_slice(&link_out.stdout).unwrap();
+    assert_eq!(project["name"].as_str(), Some("my-article"));
+}
