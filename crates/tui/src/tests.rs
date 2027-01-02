@@ -26,14 +26,19 @@ fn sample_app() -> App {
     meta.date = Some(PartialDate::new(1995, None, None));
     meta.identifiers.doi = Some("10.2307/2118559".into());
     let entry = Entry::new(meta);
+    let entry_id = entry.id;
 
-    let project = ProjectLink::new("Paper", "refs.bib".into());
+    let mut project = ProjectLink::new("Paper", "/tmp/paper/refs.bib".into());
+    project.link_entry("wiles1995", entry_id, None).unwrap();
+    let mut thesis = ProjectLink::new("Thesis", "/tmp/thesis/bib.bib".into());
+    thesis.link_entry("Wiles1995a", entry_id, None).unwrap();
+
     let doctor = DoctorReport {
         entries_checked: 1,
-        projects_checked: 1,
+        projects_checked: 2,
         issues: Vec::new(),
     };
-    App::from_data(vec![entry], vec![project], doctor)
+    App::from_data(vec![entry], vec![project, thesis], doctor)
 }
 
 #[test]
@@ -44,8 +49,12 @@ fn renders_all_tabs_without_bidi_isolates() {
 
     for (tab, expected) in [
         (Tab::Library, "Modular elliptic curves"),
+        (Tab::Library, "/tmp/paper/refs.bib"),
+        (Tab::Library, "Key: wiles1995"),
+        (Tab::Library, "/tmp/thesis/bib.bib"),
+        (Tab::Library, "Key: Wiles1995a"),
         (Tab::Projects, "Paper"),
-        (Tab::Doctor, "Healthy: 1 entries, 1 projects"),
+        (Tab::Doctor, "Healthy: 1 entries, 2 projects"),
     ] {
         app.tab = tab;
         terminal.draw(|frame| ui::draw(&app, frame)).unwrap();

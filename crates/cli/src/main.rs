@@ -138,6 +138,7 @@ fn run_link(
     import: bool,
     json: bool,
 ) -> Result<ExitCode, CliError> {
+    let bib_path = resolve_path(&bib_path);
     let name = name.unwrap_or_else(|| infer_project_name(&bib_path));
     let mut project = ProjectLink::new(name, bib_path.clone());
     if import {
@@ -176,7 +177,7 @@ fn run_relink(
     project_ref: &str,
 ) -> Result<ExitCode, CliError> {
     let id = resolve_project_id(store, project_ref)?;
-    let updated = store.relink_project(id, new_bib_path)?;
+    let updated = store.relink_project(id, resolve_path(&new_bib_path))?;
     println!(
         "relinked project {} ({}) -> {}",
         updated.name,
@@ -283,6 +284,12 @@ fn resolve_project_id(store: &FsStore, project_ref: &str) -> Result<ProjectId, C
         [single] => Ok(single.id),
         _ => Err(CliError::AmbiguousProject(project_ref.to_string())),
     }
+}
+
+fn resolve_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path)
+        .or_else(|_| std::path::absolute(path))
+        .unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn infer_project_name(bib_path: &Path) -> String {
