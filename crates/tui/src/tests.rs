@@ -303,3 +303,39 @@ fn three_pane_field_merge_mixes_global_and_project_fields() {
     assert_eq!(merged.title.as_deref(), Some("Modular elliptic curves"));
     assert_eq!(merged.page_range.as_deref(), Some("443-552"));
 }
+
+#[test]
+fn help_and_preferences_overlays_render_and_toggle_theme() {
+    use crate::app::Overlay;
+    use crate::theme::ThemeId;
+
+    let mut app = sample_app();
+    let backend = TestBackend::new(100, 28);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    // Help overlay renders global and contextual shortcuts.
+    app.update(Action::ToggleHelp);
+    assert_eq!(app.overlay, Some(Overlay::Help));
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    let help_screen = buffer_text(&terminal);
+    assert!(help_screen.contains("Keyboard shortcuts"));
+    assert!(help_screen.contains("Open preferences"));
+
+    // Preferences overlay opens with `,` and cycles theme without touching global locale.
+    app.update(Action::TogglePreferences);
+    assert_eq!(app.overlay, Some(Overlay::Preferences));
+    assert_eq!(app.theme_id, ThemeId::TokyoNight);
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    let prefs_screen = buffer_text(&terminal);
+    assert!(prefs_screen.contains("Preferences"));
+    assert!(prefs_screen.contains("Tokyo Night"));
+
+    app.update(Action::OverlayNextValue);
+    assert_eq!(app.theme_id, ThemeId::Nord);
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    let prefs_nord = buffer_text(&terminal);
+    assert!(prefs_nord.contains("Nord"));
+
+    app.update(Action::CloseOverlay);
+    assert_eq!(app.overlay, None);
+}

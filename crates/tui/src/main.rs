@@ -7,7 +7,8 @@ mod ui;
 mod tests;
 
 use app::{
-    AcquireNotice, AcquiredCandidate, Action, App, StagedDecision, SyncNotice, SyncView, Tab,
+    AcquireNotice, AcquiredCandidate, Action, App, Overlay, StagedDecision, SyncNotice, SyncView,
+    Tab,
 };
 use bibsource::{Client as SourceClient, ClientConfig, Provider, Search};
 use clap::Parser;
@@ -357,6 +358,20 @@ fn load_sync_view(
 }
 
 fn map_key(code: KeyCode, app: &App) -> Option<Action> {
+    if let Some(overlay) = app.overlay {
+        return match (overlay, code) {
+            (_, KeyCode::Esc | KeyCode::Char('q')) => Some(Action::CloseOverlay),
+            (Overlay::Help, KeyCode::Char('?')) => Some(Action::ToggleHelp),
+            (Overlay::Preferences, KeyCode::Char(',')) => Some(Action::TogglePreferences),
+            (Overlay::Preferences, KeyCode::Char('j') | KeyCode::Down) => Some(Action::MoveDown),
+            (Overlay::Preferences, KeyCode::Char('k') | KeyCode::Up) => Some(Action::MoveUp),
+            (Overlay::Preferences, KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ')) => {
+                Some(Action::OverlayNextValue)
+            }
+            (Overlay::Preferences, KeyCode::Left) => Some(Action::OverlayPrevValue),
+            _ => None,
+        };
+    }
     if app.searching {
         return match code {
             KeyCode::Esc => Some(Action::ClearSearch),
@@ -378,6 +393,8 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
     if app.tab == Tab::Acquire {
         return match code {
             KeyCode::Char('q') | KeyCode::Esc => Some(Action::Quit),
+            KeyCode::Char('?') => Some(Action::ToggleHelp),
+            KeyCode::Char(',') => Some(Action::TogglePreferences),
             KeyCode::Tab => Some(Action::NextTab),
             KeyCode::BackTab => Some(Action::PrevTab),
             KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
@@ -404,6 +421,8 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
         return match code {
             KeyCode::Esc => Some(Action::CloseSync),
             KeyCode::Char('q') => Some(Action::Quit),
+            KeyCode::Char('?') => Some(Action::ToggleHelp),
+            KeyCode::Char(',') => Some(Action::TogglePreferences),
             KeyCode::Tab => Some(Action::NextTab),
             KeyCode::BackTab => Some(Action::PrevTab),
             KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
@@ -419,6 +438,8 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
     if app.tab == Tab::Projects {
         return match code {
             KeyCode::Char('q') | KeyCode::Esc => Some(Action::Quit),
+            KeyCode::Char('?') => Some(Action::ToggleHelp),
+            KeyCode::Char(',') => Some(Action::TogglePreferences),
             KeyCode::Tab => Some(Action::NextTab),
             KeyCode::BackTab => Some(Action::PrevTab),
             KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
@@ -431,6 +452,8 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
     }
     match code {
         KeyCode::Char('q') | KeyCode::Esc => Some(Action::Quit),
+        KeyCode::Char('?') => Some(Action::ToggleHelp),
+        KeyCode::Char(',') => Some(Action::TogglePreferences),
         KeyCode::Tab => Some(Action::NextTab),
         KeyCode::BackTab => Some(Action::PrevTab),
         KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),

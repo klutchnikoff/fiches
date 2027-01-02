@@ -1,19 +1,20 @@
 mod acquire;
 mod format;
+mod overlays;
 mod sync;
 
 pub(crate) use format::diff_metadata_fields;
 #[cfg(test)]
 pub(crate) use format::inline_diff_spans;
 
-use crate::app::{App, Tab};
-use crate::theme::Theme;
+use crate::app::{App, Overlay, Tab};
 use acquire::draw_acquire;
 use fiches_core::DoctorIssueKind;
 use fiches_i18n::tr;
 use format::{
     duplicate_strength_label, entry_display_label, format_reasons, labeled, project_path_line,
 };
+use overlays::{draw_help_overlay, draw_preferences_overlay};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -51,21 +52,26 @@ pub fn draw(app: &App, frame: &mut Frame) {
         (chunks[1], chunks[2])
     };
     if let Some(mv) = &app.merge_view {
-        draw_field_merge_view(mv, frame, body);
+        draw_field_merge_view(mv, app.theme(), frame, body);
         draw_status(app, frame, status);
-        return;
+    } else {
+        match app.tab {
+            Tab::Library => draw_library(app, frame, body),
+            Tab::Projects => draw_projects(app, frame, body),
+            Tab::Acquire => draw_acquire(app, frame, body),
+            Tab::Doctor => draw_doctor(app, frame, body),
+        }
+        draw_status(app, frame, status);
     }
-    match app.tab {
-        Tab::Library => draw_library(app, frame, body),
-        Tab::Projects => draw_projects(app, frame, body),
-        Tab::Acquire => draw_acquire(app, frame, body),
-        Tab::Doctor => draw_doctor(app, frame, body),
+    match app.overlay {
+        Some(Overlay::Help) => draw_help_overlay(app, frame),
+        Some(Overlay::Preferences) => draw_preferences_overlay(app, frame),
+        None => {}
     }
-    draw_status(app, frame, status);
 }
 
 fn draw_search_bar(app: &App, frame: &mut Frame, area: Rect) {
-    let theme = Theme::tokyo_night();
+    let theme = app.theme();
     let cursor = if app.searching { "_" } else { "" };
     let border_style = if app.searching {
         Style::default().fg(theme.accent)
@@ -82,7 +88,7 @@ fn draw_search_bar(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn draw_tabs(app: &App, frame: &mut Frame, area: Rect) {
-    let theme = Theme::tokyo_night();
+    let theme = app.theme();
     let titles = [
         tr!("tab-library"),
         tr!("tab-projects"),
@@ -105,7 +111,7 @@ fn draw_tabs(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
-    let theme = Theme::tokyo_night();
+    let theme = app.theme();
     let panes = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
@@ -136,7 +142,8 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
     let items: Vec<ListItem> = filtered
         .iter()
         .map(|entry| {
-            let title = entry.metadata.title.as_deref().unwrap_or("(untitled)");
+            let untitled = tr!("label-untitled");
+            let title = entry.metadata.title.as_deref().unwrap_or(&untitled);
             let year = entry
                 .metadata
                 .date
@@ -193,7 +200,7 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
             lines.push(Line::from(format!("  {}", tr!("empty-used-in"))));
         } else {
             for (project, citekey) in usages {
-                lines.push(project_path_line(&project.bib_path));
+                lines.push(project_path_line(&project.bib_path, theme));
                 lines.push(Line::from(vec![
                     Span::styled(
                         format!("    {}: ", tr!("label-citekey")),
@@ -216,7 +223,7 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
         return;
     }
 
-    let theme = Theme::tokyo_night();
+    let theme = app.theme();
     let panes = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
@@ -282,7 +289,7 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn draw_doctor(app: &App, frame: &mut Frame, area: Rect) {
-    let theme = Theme::tokyo_night();
+    let theme = app.theme();
     let content = if app.doctor.is_healthy() {
         vec![Line::from(Span::styled(
             tr!(
@@ -348,7 +355,9 @@ fn draw_status(app: &App, frame: &mut Frame, area: Rect) {
     } else {
         tr!("status-issues", count = app.doctor.issues.len())
     };
-    let help = if app.merge_view.is_some() {
+    let help = if app.overlay.is_some() {
+        tr!("status-help-overlay")
+    } else if app.merge_view.is_some() {
         tr!("status-help-merge")
     } else if app.searching {
         tr!("status-help-search")
