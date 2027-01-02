@@ -100,7 +100,7 @@ pub(super) fn project_status_detail_line(status: &ProjectStatus, theme: Theme) -
 }
 
 pub(super) fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
-    let theme = Theme::tokyo_night();
+    let theme = app.theme();
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Min(0)])
@@ -420,8 +420,12 @@ fn sync_item_badge(view: &SyncView, item: &SyncItem, theme: Theme) -> (String, C
     }
 }
 
-pub(super) fn draw_field_merge_view(mv: &FieldMergeView, frame: &mut Frame, area: Rect) {
-    let theme = Theme::tokyo_night();
+pub(super) fn draw_field_merge_view(
+    mv: &FieldMergeView,
+    theme: Theme,
+    frame: &mut Frame,
+    area: Rect,
+) {
     let panes = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([

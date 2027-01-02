@@ -1,9 +1,11 @@
 use crate::merge::{FieldChoice, FieldMergeView};
+use crate::theme::{Theme, ThemeId};
 use fiches_core::{
     DoctorReport, DuplicateMatch, Entry, EntryId, LibraryStore, Metadata, ProjectId, ProjectLink,
     Result, SyncAction, SyncItem, SyncPlan, SyncSummary, find_matches, parse_bib, plan_sync,
     run_doctor,
 };
+use fiches_i18n::{LanguageChoice, language_choice as current_language_choice, set_language};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -155,6 +157,12 @@ impl SyncView {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overlay {
+    Help,
+    Preferences,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Quit,
     NextTab,
@@ -184,6 +192,11 @@ pub enum Action {
     MergeConfirm,
     MergeCancel,
     CloseSync,
+    ToggleHelp,
+    TogglePreferences,
+    CloseOverlay,
+    OverlayNextValue,
+    OverlayPrevValue,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,10 +234,18 @@ pub struct App {
     pub acquire_notice: AcquireNotice,
     pub sync_view: Option<SyncView>,
     pub merge_view: Option<FieldMergeView>,
+    pub overlay: Option<Overlay>,
+    pub prefs_selected: usize,
+    pub theme_id: ThemeId,
+    pub language_choice: LanguageChoice,
     pub should_quit: bool,
 }
 
 impl App {
+    pub fn theme(&self) -> Theme {
+        Theme::from_id(self.theme_id)
+    }
+
     pub fn load(store: &dyn LibraryStore) -> Result<Self> {
         let entries = store.list_entries()?;
         let projects = store.list_projects()?;
@@ -272,6 +293,10 @@ impl App {
             acquire_notice: AcquireNotice::Idle,
             sync_view: None,
             merge_view: None,
+            overlay: None,
+            prefs_selected: 0,
+            theme_id: ThemeId::default(),
+            language_choice: current_language_choice(),
             should_quit: false,
         }
     }
@@ -387,12 +412,46 @@ impl App {
             Action::CloseSync => {
                 self.sync_view = None;
             }
+            Action::ToggleHelp => {
+                self.overlay = match self.overlay {
+                    Some(Overlay::Help) => None,
+                    _ => Some(Overlay::Help),
+                };
+            }
+            Action::TogglePreferences => {
+                self.overlay = match self.overlay {
+                    Some(Overlay::Preferences) => None,
+                    _ => Some(Overlay::Preferences),
+                };
+            }
+            Action::CloseOverlay => {
+                self.overlay = None;
+            }
+            Action::OverlayNextValue => self.cycle_preference(true),
+            Action::OverlayPrevValue => self.cycle_preference(false),
             Action::SubmitAcquire
             | Action::AddSelectedCandidate
             | Action::InspectProjectSync
             | Action::ApplySync
             | Action::OpenFieldMerge => {
                 // Handled by the event loop with side effects (background fetch / store write).
+            }
+        }
+    }
+
+    fn cycle_preference(&mut self, forward: bool) {
+        if self.overlay != Some(Overlay::Preferences) {
+            return;
+        }
+        match self.prefs_selected {
+            0 => self.theme_id = self.theme_id.toggle(),
+            _ => {
+                self.language_choice = if forward {
+                    self.language_choice.next()
+                } else {
+                    self.language_choice.prev()
+                };
+                set_language(self.language_choice);
             }
         }
     }
@@ -408,6 +467,13 @@ impl App {
     }
 
     fn move_selection(&mut self, delta: isize) {
+        if self.overlay == Some(Overlay::Preferences) {
+            self.prefs_selected = shift(self.prefs_selected, 2, delta);
+            return;
+        }
+        if self.overlay == Some(Overlay::Help) {
+            return;
+        }
         if let Some(mv) = &mut self.merge_view {
             mv.move_selection(delta);
             return;

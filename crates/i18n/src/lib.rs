@@ -9,10 +9,48 @@ use i18n_embed::{fluent::FluentLanguageLoader, unic_langid::LanguageIdentifier};
 pub use i18n_embed_fl::fl as __fl;
 use rust_embed::RustEmbed;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(RustEmbed)]
 #[folder = "i18n/"]
 struct Catalogs;
+
+/// Runtime language preference for the TUI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LanguageChoice {
+    Auto = 0,
+    English = 1,
+    French = 2,
+}
+
+impl LanguageChoice {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::English, Self::French];
+
+    pub fn from_u8(value: u8) -> Self {
+        match value {
+            1 => Self::English,
+            2 => Self::French,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Auto => Self::English,
+            Self::English => Self::French,
+            Self::French => Self::Auto,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Auto => Self::French,
+            Self::English => Self::Auto,
+            Self::French => Self::English,
+        }
+    }
+}
 
 /// Build a loader configured for terminal rendering.
 ///
@@ -26,22 +64,42 @@ pub fn loader_for(requested: &[LanguageIdentifier]) -> FluentLanguageLoader {
     loader
 }
 
-static LOADER: OnceLock<FluentLanguageLoader> = OnceLock::new();
+static ACTIVE_CHOICE: AtomicU8 = AtomicU8::new(LanguageChoice::Auto as u8);
+static LOADER_AUTO: OnceLock<FluentLanguageLoader> = OnceLock::new();
+static LOADER_EN: OnceLock<FluentLanguageLoader> = OnceLock::new();
+static LOADER_FR: OnceLock<FluentLanguageLoader> = OnceLock::new();
 
-/// Initialize the shared process-wide loader once. Subsequent calls return the
-/// loader selected by the first call.
+/// Initialize the shared process-wide `Auto` loader once. Subsequent calls
+/// return the loader selected by the first call.
 pub fn initialize(requested: &[LanguageIdentifier]) -> &'static FluentLanguageLoader {
-    LOADER.get_or_init(|| loader_for(requested))
+    LOADER_AUTO.get_or_init(|| loader_for(requested))
+}
+
+/// Switch the active TUI language immediately without restarting.
+pub fn set_language(choice: LanguageChoice) {
+    ACTIVE_CHOICE.store(choice as u8, Ordering::Relaxed);
+}
+
+pub fn language_choice() -> LanguageChoice {
+    LanguageChoice::from_u8(ACTIVE_CHOICE.load(Ordering::Relaxed))
 }
 
 pub fn loader() -> &'static FluentLanguageLoader {
-    LOADER.get_or_init(|| {
-        #[cfg(any(test, feature = "test-support"))]
-        let requested = vec!["en".parse().expect("valid test locale")];
-        #[cfg(not(any(test, feature = "test-support")))]
-        let requested = i18n_embed::DesktopLanguageRequester::requested_languages();
-        loader_for(&requested)
-    })
+    match language_choice() {
+        LanguageChoice::English => {
+            LOADER_EN.get_or_init(|| loader_for(&["en".parse().expect("valid en locale")]))
+        }
+        LanguageChoice::French => {
+            LOADER_FR.get_or_init(|| loader_for(&["fr".parse().expect("valid fr locale")]))
+        }
+        LanguageChoice::Auto => LOADER_AUTO.get_or_init(|| {
+            #[cfg(any(test, feature = "test-support"))]
+            let requested = vec!["en".parse().expect("valid test locale")];
+            #[cfg(not(any(test, feature = "test-support")))]
+            let requested = i18n_embed::DesktopLanguageRequester::requested_languages();
+            loader_for(&requested)
+        }),
+    }
 }
 
 pub fn language() -> String {

@@ -214,7 +214,8 @@ pub(super) fn entry_display_label(app: &App, id: EntryId) -> String {
     let Some(entry) = app.entries.iter().find(|e| e.id == id) else {
         return id.to_string();
     };
-    let title = entry.metadata.title.as_deref().unwrap_or("(untitled)");
+    let untitled = tr!("label-untitled");
+    let title = entry.metadata.title.as_deref().unwrap_or(&untitled);
     match entry.metadata.date {
         Some(date) => format!("{title} ({})", date.year),
         None => title.to_string(),
@@ -228,8 +229,7 @@ pub(super) fn duplicate_strength_label(strength: MatchStrength) -> String {
     }
 }
 
-pub(super) fn duplicate_strength_color(strength: MatchStrength) -> Color {
-    let theme = Theme::tokyo_night();
+pub(super) fn duplicate_strength_color(strength: MatchStrength, theme: Theme) -> Color {
     match strength {
         MatchStrength::ExactIdentifier => theme.conflict,
         MatchStrength::ProbableMetadata => theme.project,
@@ -254,8 +254,7 @@ pub(super) fn format_reasons(reasons: &[MatchReason]) -> String {
 
 /// Format a project `.bib` path with dimmed prefix/filename and highlighted
 /// parent directory name.
-pub(super) fn project_path_line(path: &Path) -> Line<'static> {
-    let theme = Theme::tokyo_night();
+pub(super) fn project_path_line(path: &Path, theme: Theme) -> Line<'static> {
     let dim = Style::default().fg(theme.muted);
     let highlight = Style::default()
         .fg(theme.project)

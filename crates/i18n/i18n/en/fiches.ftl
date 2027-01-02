@@ -5,13 +5,14 @@ tab-projects = Projects
 tab-acquire = Acquire
 tab-doctor = Doctor
 
-status-help = q: quit  Tab: switch view  j/k: navigate  /: search  a: acquire
+status-help = q: quit  Tab: switch view  j/k: navigate  /: search  a: acquire  ,: prefs  ?: help
 status-help-search = Enter: confirm  Esc: clear search  Backspace: delete
 status-help-acquire-input = Enter: search online  Esc: cancel  Backspace: delete
-status-help-acquire = i: edit query  j/k: navigate  Enter: add selected  Tab: switch view
-status-help-projects = j/k: navigate  s/Enter: inspect sync  Tab: switch view  q: quit
-status-help-sync = j/k: navigate  a: apply staged choices  Esc: back
+status-help-acquire = i: edit query  j/k: navigate  Enter: add selected  ?: help
+status-help-projects = j/k: navigate  s/Enter: inspect sync  ,: prefs  ?: help
+status-help-sync = j/k: navigate  a: apply staged choices  ?: help  Esc: back
 status-help-merge = j/k: field  ←/g: global  →/p: project  Enter: stage merged  Esc: cancel
+status-help-overlay = j/k: navigate  ←/→/Enter: change  Esc: close
 status-healthy = Healthy: { $entries } entries, { $projects } projects
 status-issues = { $count ->
     [one] { $count } issue found
@@ -92,3 +93,32 @@ sync-action-conflict = Conflict
 sync-action-new = New in project
 sync-action-missing-project = Missing from project
 sync-action-missing-library = Missing from library
+
+label-untitled = (untitled)
+
+help-title = Keyboard shortcuts
+help-global-heading = Global
+help-tab-heading = Current view
+help-quit = Quit
+help-tabs = Switch tab
+help-nav = Move selection
+help-search = Search library
+help-acquire = Open Acquire tab
+help-prefs = Open preferences
+help-help = Toggle this help
+help-sync-open = Inspect project sync
+help-sync-apply = Apply staged choices
+help-sync-global = Keep Global version
+help-sync-project = Take Project version
+help-sync-ignore = Ignore entry
+help-sync-merge = Open 3-way field merge
+help-acquire-edit = Edit search query
+help-acquire-add = Add selected candidate
+help-back = Back / close
+
+prefs-title = Preferences
+prefs-theme = Theme
+prefs-language = Language
+prefs-lang-auto = Auto (system)
+prefs-lang-en = English
+prefs-lang-fr = Français

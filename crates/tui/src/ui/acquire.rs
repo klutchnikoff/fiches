@@ -4,7 +4,6 @@ use super::format::{
 };
 use super::render_empty_pair;
 use crate::app::{AcquireNotice, App};
-use crate::theme::Theme;
 use fiches_i18n::tr;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -13,7 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 
 pub(super) fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
-    let theme = Theme::tokyo_night();
+    let theme = app.theme();
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Min(0)])
@@ -69,7 +68,8 @@ pub(super) fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
         .acquire_results
         .iter()
         .map(|candidate| {
-            let title = candidate.metadata.title.as_deref().unwrap_or("(untitled)");
+            let untitled = tr!("label-untitled");
+            let title = candidate.metadata.title.as_deref().unwrap_or(&untitled);
             let year = candidate
                 .metadata
                 .date
@@ -131,7 +131,7 @@ pub(super) fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
             )));
             for dup in &candidate.duplicates {
                 let kind = duplicate_strength_label(dup.strength);
-                let color = duplicate_strength_color(dup.strength);
+                let color = duplicate_strength_color(dup.strength, theme);
                 let reasons = format_reasons(&dup.reasons);
                 let label = entry_display_label(app, dup.entry_id);
                 lines.push(Line::from(vec![
