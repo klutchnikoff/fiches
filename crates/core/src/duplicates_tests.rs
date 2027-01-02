@@ -134,7 +134,27 @@ fn matches_probable_metadata_folding_accents_and_nbsp_without_false_positives() 
         2019,
         Identifiers::default(),
     );
-    assert!(find_matches(&diff_author, &[existing]).is_empty());
+    assert!(find_matches(&diff_author, std::slice::from_ref(&existing)).is_empty());
+
+    // Small typo/transposition in title and author still match probabilistically.
+    let typo = article(
+        "Emancipatoin et formation : une alliance en queston",
+        "Brousal",
+        2019,
+        Identifiers::default(),
+    );
+    let typo_hits = find_matches(&typo, std::slice::from_ref(&existing));
+    assert_eq!(typo_hits.len(), 1);
+    assert_eq!(typo_hits[0].strength, MatchStrength::ProbableMetadata);
+
+    // Clearly different title must not match even with the same author and year.
+    let unrelated = article(
+        "Pédagogie universitaire et numérique",
+        "Broussal",
+        2019,
+        Identifiers::default(),
+    );
+    assert!(find_matches(&unrelated, &[existing]).is_empty());
 }
 
 #[test]

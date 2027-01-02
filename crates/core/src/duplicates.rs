@@ -2,7 +2,13 @@ use crate::id::EntryId;
 use crate::model::{Entry, Metadata};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use strsim::{jaro_winkler, normalized_damerau_levenshtein};
 use unicode_normalization::UnicodeNormalization;
+
+/// Minimum normalized Damerau-Levenshtein similarity between folded titles.
+const MIN_TITLE_SIMILARITY: f64 = 0.90;
+/// Minimum Jaro-Winkler similarity between folded author family names.
+const MIN_AUTHOR_SIMILARITY: f64 = 0.92;
 
 /// Confidence tier for a potential duplicate match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -151,7 +157,10 @@ fn matches_title_author_year(a: &Metadata, b: &Metadata) -> bool {
     };
     let norm_a = normalize_text(title_a);
     let norm_b = normalize_text(title_b);
-    if norm_a.is_empty() || norm_a != norm_b {
+    if norm_a.is_empty()
+        || norm_b.is_empty()
+        || normalized_damerau_levenshtein(&norm_a, &norm_b) < MIN_TITLE_SIMILARITY
+    {
         return false;
     }
 
@@ -167,7 +176,12 @@ fn matches_title_author_year(a: &Metadata, b: &Metadata) -> bool {
     b.authors
         .iter()
         .map(|p| normalize_text(&p.family))
-        .any(|family| authors_a.contains(&family))
+        .filter(|s| !s.is_empty())
+        .any(|family| {
+            authors_a
+                .iter()
+                .any(|known| jaro_winkler(known, &family) >= MIN_AUTHOR_SIMILARITY)
+        })
 }
 
 fn eq_opt(a: Option<String>, b: Option<String>) -> bool {
