@@ -30,6 +30,7 @@ label-year = Année
 label-type = Type
 label-doi = DOI
 label-pages = Pages
+label-project = Projet
 label-project-path = Chemin
 label-mappings = { $count ->
     [0] Aucune correspondance

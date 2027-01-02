@@ -29,6 +29,7 @@ label-year = Year
 label-type = Type
 label-doi = DOI
 label-pages = Pages
+label-project = Project
 label-project-path = Path
 label-mappings = { $count ->
     [one] { $count } mapping
