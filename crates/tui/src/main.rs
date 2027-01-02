@@ -1,5 +1,6 @@
 mod app;
 mod convert;
+mod theme;
 mod ui;
 
 #[cfg(test)]

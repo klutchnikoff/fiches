@@ -1,4 +1,5 @@
 use crate::app::{AcquireNotice, App, StagedDecision, SyncNotice, SyncView, Tab};
+use crate::theme::Theme;
 use fiches_core::{DoctorIssueKind, EntryId, MatchReason, MatchStrength, SyncAction};
 use fiches_i18n::tr;
 use ratatui::Frame;
@@ -46,8 +47,9 @@ pub fn draw(app: &App, frame: &mut Frame) {
 
 fn draw_search_bar(app: &App, frame: &mut Frame, area: Rect) {
     let cursor = if app.searching { "_" } else { "" };
+    let theme = Theme::tokyo_night();
     let border_style = if app.searching {
-        Style::default().fg(Color::Cyan)
+        Style::default().fg(theme.accent)
     } else {
         Style::default()
     };
@@ -61,6 +63,7 @@ fn draw_search_bar(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn draw_tabs(app: &App, frame: &mut Frame, area: Rect) {
+    let theme = Theme::tokyo_night();
     let titles = [
         tr!("tab-library"),
         tr!("tab-projects"),
@@ -76,13 +79,14 @@ fn draw_tabs(app: &App, frame: &mut Frame, area: Rect) {
         .select(app.tab.index())
         .highlight_style(
             Style::default()
-                .fg(Color::Cyan)
+                .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
         );
     frame.render_widget(tabs, area);
 }
 
 fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
+    let theme = Theme::tokyo_night();
     let panes = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
@@ -133,7 +137,7 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
         .block(Block::default().borders(Borders::ALL).title(list_title))
         .highlight_style(
             Style::default()
-                .bg(Color::DarkGray)
+                .bg(theme.selection_bg)
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("> ");
@@ -181,7 +185,7 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
                 lines.push(Line::from(vec![
                     Span::styled(
                         format!("    {}: ", tr!("label-citekey")),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().fg(theme.muted),
                     ),
                     Span::raw(citekey.to_string()),
                 ]));
@@ -200,6 +204,7 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
         return;
     }
 
+    let theme = Theme::tokyo_night();
     let panes = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
@@ -237,7 +242,7 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
         )
         .highlight_style(
             Style::default()
-                .bg(Color::DarkGray)
+                .bg(theme.selection_bg)
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("> ");
@@ -263,6 +268,7 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
+    let theme = Theme::tokyo_night();
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Min(0)])
@@ -328,7 +334,7 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
         )
         .highlight_style(
             Style::default()
-                .bg(Color::DarkGray)
+                .bg(theme.selection_bg)
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("> ");
@@ -349,29 +355,29 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                     lines.push(Line::from(Span::styled(
                         conflict.field.clone(),
                         Style::default()
-                            .fg(Color::Magenta)
+                            .fg(theme.field)
                             .add_modifier(Modifier::BOLD),
                     )));
                     let base_s = format_json_value(&conflict.base);
                     let lib_s = format_json_value(&conflict.library);
                     let proj_s = format_json_value(&conflict.project);
                     let (base_spans, lib_spans) =
-                        inline_diff_spans(&base_s, &lib_s, Color::Blue, Color::Cyan);
+                        inline_diff_spans(&base_s, &lib_s, theme.base, theme.global);
                     let (_, proj_spans) =
-                        inline_diff_spans(&base_s, &proj_s, Color::Blue, Color::Yellow);
+                        inline_diff_spans(&base_s, &proj_s, theme.base, theme.project);
                     lines.push(colored_spans_line(
                         &tr!("sync-label-base"),
-                        Color::Blue,
+                        theme.base,
                         base_spans,
                     ));
                     lines.push(colored_spans_line(
                         &tr!("sync-label-library"),
-                        Color::Cyan,
+                        theme.global,
                         lib_spans,
                     ));
                     lines.push(colored_spans_line(
                         &tr!("sync-label-project"),
-                        Color::Yellow,
+                        theme.project,
                         proj_spans,
                     ));
                     lines.push(Line::from(""));
@@ -392,7 +398,7 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                     lines.push(Line::from(Span::styled(
                         format!("{}:", tr!("label-possible-duplicates")),
                         Style::default()
-                            .fg(Color::Yellow)
+                            .fg(theme.project)
                             .add_modifier(Modifier::BOLD),
                     )));
                     for id in suggested_entry_ids {
@@ -431,28 +437,28 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                             lines.push(Line::from(Span::styled(
                                 field,
                                 Style::default()
-                                    .fg(Color::Magenta)
+                                    .fg(theme.field)
                                     .add_modifier(Modifier::BOLD),
                             )));
                             let (old_label, old_color, target_label, target_color) =
                                 match &item.action {
                                     SyncAction::PullFromProject { .. } => (
                                         tr!("sync-label-library"),
-                                        Color::Cyan,
+                                        theme.global,
                                         tr!("sync-label-project"),
-                                        Color::Yellow,
+                                        theme.project,
                                     ),
                                     SyncAction::PushToProject { .. } => (
                                         tr!("sync-label-project"),
-                                        Color::Yellow,
+                                        theme.project,
                                         tr!("sync-label-library"),
-                                        Color::Cyan,
+                                        theme.global,
                                     ),
                                     _ => (
                                         tr!("sync-label-base"),
-                                        Color::Blue,
+                                        theme.base,
                                         tr!("sync-badge-merged"),
-                                        Color::Green,
+                                        theme.merge,
                                     ),
                                 };
                             let (old_spans, new_spans) =
@@ -478,28 +484,25 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
     if show_stage_actions {
         lines.push(Line::from(vec![
             Span::styled("<g> ", Style::default().add_modifier(Modifier::BOLD)),
-            Span::styled(tr!("sync-label-library"), Style::default().fg(Color::Cyan)),
+            Span::styled(tr!("sync-label-library"), Style::default().fg(theme.global)),
             Span::raw(" → "),
             Span::styled(
                 tr!("sync-label-project"),
-                Style::default().fg(Color::Yellow),
+                Style::default().fg(theme.project),
             ),
         ]));
         lines.push(Line::from(vec![
             Span::styled("<p> ", Style::default().add_modifier(Modifier::BOLD)),
             Span::styled(
                 tr!("sync-label-project"),
-                Style::default().fg(Color::Yellow),
+                Style::default().fg(theme.project),
             ),
             Span::raw(" → "),
-            Span::styled(tr!("sync-label-library"), Style::default().fg(Color::Cyan)),
+            Span::styled(tr!("sync-label-library"), Style::default().fg(theme.global)),
         ]));
         lines.push(Line::from(vec![
             Span::styled("<i> ", Style::default().add_modifier(Modifier::BOLD)),
-            Span::styled(
-                tr!("sync-action-ignore"),
-                Style::default().fg(Color::DarkGray),
-            ),
+            Span::styled(tr!("sync-action-ignore"), Style::default().fg(theme.muted)),
         ]));
     }
     match &view.notice {
@@ -507,21 +510,21 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 tr!("sync-applied"),
-                Style::default().fg(Color::Green),
+                Style::default().fg(theme.merge),
             )));
         }
         SyncNotice::ConflictRefused => {
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 tr!("sync-conflict-refused"),
-                Style::default().fg(Color::Red),
+                Style::default().fg(theme.conflict),
             )));
         }
         SyncNotice::Error(err) => {
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 err.clone(),
-                Style::default().fg(Color::Red),
+                Style::default().fg(theme.conflict),
             )));
         }
         SyncNotice::None => {}
@@ -656,19 +659,20 @@ fn format_json_value(value: &serde_json::Value) -> String {
 }
 
 fn sync_item_badge(view: &SyncView, item: &fiches_core::SyncItem) -> (String, Color) {
+    let theme = Theme::tokyo_night();
     if let Some(decision) = view.decisions.get(&item.citekey) {
         return match decision {
-            StagedDecision::UseProjectToGlobal => (tr!("sync-badge-to-global"), Color::Cyan),
-            StagedDecision::UseGlobalToProject => (tr!("sync-badge-to-project"), Color::Yellow),
-            StagedDecision::Merge => (tr!("sync-badge-merged"), Color::Green),
-            StagedDecision::Ignore => (tr!("sync-badge-ignored"), Color::DarkGray),
-            StagedDecision::UnresolvedConflict => (tr!("sync-badge-conflict"), Color::Red),
+            StagedDecision::UseProjectToGlobal => (tr!("sync-badge-to-global"), theme.global),
+            StagedDecision::UseGlobalToProject => (tr!("sync-badge-to-project"), theme.project),
+            StagedDecision::Merge => (tr!("sync-badge-merged"), theme.merge),
+            StagedDecision::Ignore => (tr!("sync-badge-ignored"), theme.muted),
+            StagedDecision::UnresolvedConflict => (tr!("sync-badge-conflict"), theme.conflict),
         };
     }
     match &item.action {
-        SyncAction::NewInProject { .. } => (tr!("sync-badge-new"), Color::Yellow),
-        SyncAction::MissingFromProject { .. } => (tr!("sync-badge-missing-project"), Color::Yellow),
-        SyncAction::MissingFromLibrary { .. } => (tr!("sync-badge-missing-library"), Color::Cyan),
+        SyncAction::NewInProject { .. } => (tr!("sync-badge-new"), theme.project),
+        SyncAction::MissingFromProject { .. } => (tr!("sync-badge-missing-project"), theme.project),
+        SyncAction::MissingFromLibrary { .. } => (tr!("sync-badge-missing-library"), theme.global),
         _ => (String::new(), Color::Reset),
     }
 }
@@ -739,6 +743,7 @@ pub(crate) fn inline_diff_spans(
 }
 
 fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
+    let theme = Theme::tokyo_night();
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Min(0)])
@@ -746,7 +751,7 @@ fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
 
     let cursor = if app.acquire_editing { "_" } else { "" };
     let border_style = if app.acquire_editing {
-        Style::default().fg(Color::Cyan)
+        Style::default().fg(theme.accent)
     } else {
         Style::default()
     };
@@ -829,7 +834,7 @@ fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
         )
         .highlight_style(
             Style::default()
-                .bg(Color::DarkGray)
+                .bg(theme.selection_bg)
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("> ");
@@ -864,7 +869,7 @@ fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
             lines.push(Line::from(Span::styled(
                 format!("{}:", tr!("label-possible-duplicates")),
                 Style::default()
-                    .fg(Color::Yellow)
+                    .fg(theme.project)
                     .add_modifier(Modifier::BOLD),
             )));
             for dup in &candidate.duplicates {
@@ -883,21 +888,21 @@ fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
                     tr!("acquire-added"),
-                    Style::default().fg(Color::Green),
+                    Style::default().fg(theme.merge),
                 )));
             }
             AcquireNotice::DuplicateRefused => {
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
                     tr!("acquire-duplicate-refused"),
-                    Style::default().fg(Color::Yellow),
+                    Style::default().fg(theme.project),
                 )));
             }
             AcquireNotice::Error(err) => {
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
                     err.clone(),
-                    Style::default().fg(Color::Red),
+                    Style::default().fg(theme.conflict),
                 )));
             }
             _ => {}
@@ -910,6 +915,7 @@ fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn draw_doctor(app: &App, frame: &mut Frame, area: Rect) {
+    let theme = Theme::tokyo_night();
     let content = if app.doctor.is_healthy() {
         vec![Line::from(Span::styled(
             tr!(
@@ -917,12 +923,12 @@ fn draw_doctor(app: &App, frame: &mut Frame, area: Rect) {
                 entries = app.doctor.entries_checked,
                 projects = app.doctor.projects_checked
             ),
-            Style::default().fg(Color::Green),
+            Style::default().fg(theme.merge),
         ))]
     } else {
         let mut lines = vec![Line::from(Span::styled(
             tr!("status-issues", count = app.doctor.issues.len()),
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(theme.project),
         ))];
         for issue in &app.doctor.issues {
             let text = match &issue.kind {
@@ -1021,9 +1027,10 @@ fn duplicate_strength_label(strength: MatchStrength) -> String {
 }
 
 fn duplicate_strength_color(strength: MatchStrength) -> Color {
+    let theme = Theme::tokyo_night();
     match strength {
-        MatchStrength::ExactIdentifier => Color::Red,
-        MatchStrength::ProbableMetadata => Color::Yellow,
+        MatchStrength::ExactIdentifier => theme.conflict,
+        MatchStrength::ProbableMetadata => theme.project,
     }
 }
 
@@ -1046,9 +1053,10 @@ fn format_reasons(reasons: &[MatchReason]) -> String {
 /// Format a project `.bib` path with dimmed prefix/filename and highlighted
 /// parent directory name.
 fn project_path_line(path: &Path) -> Line<'static> {
-    let dim = Style::default().fg(Color::DarkGray);
+    let theme = Theme::tokyo_night();
+    let dim = Style::default().fg(theme.muted);
     let highlight = Style::default()
-        .fg(Color::Cyan)
+        .fg(theme.project)
         .add_modifier(Modifier::BOLD);
 
     let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
