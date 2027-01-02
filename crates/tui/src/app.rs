@@ -1,3 +1,4 @@
+use crate::merge::{FieldChoice, FieldMergeView};
 use fiches_core::{
     DoctorReport, DuplicateMatch, Entry, EntryId, LibraryStore, Metadata, ProjectId, ProjectLink,
     Result, SyncAction, SyncItem, SyncPlan, SyncSummary, find_matches, parse_bib, plan_sync,
@@ -84,6 +85,7 @@ pub struct SyncView {
     pub bib_source: String,
     pub plan: SyncPlan,
     pub decisions: BTreeMap<String, StagedDecision>,
+    pub custom_merges: BTreeMap<String, Metadata>,
     pub selected: usize,
     pub notice: SyncNotice,
 }
@@ -117,6 +119,7 @@ impl SyncView {
             bib_source,
             plan,
             decisions,
+            custom_merges: BTreeMap::new(),
             selected: 0,
             notice: SyncNotice::None,
         }
@@ -175,6 +178,11 @@ pub enum Action {
     StageGlobalToProject,
     StageProjectToGlobal,
     StageIgnore,
+    OpenFieldMerge,
+    MergePickGlobal,
+    MergePickProject,
+    MergeConfirm,
+    MergeCancel,
     CloseSync,
 }
 
@@ -212,6 +220,7 @@ pub struct App {
     pub selected_candidate: usize,
     pub acquire_notice: AcquireNotice,
     pub sync_view: Option<SyncView>,
+    pub merge_view: Option<FieldMergeView>,
     pub should_quit: bool,
 }
 
@@ -262,6 +271,7 @@ impl App {
             selected_candidate: 0,
             acquire_notice: AcquireNotice::Idle,
             sync_view: None,
+            merge_view: None,
             should_quit: false,
         }
     }
@@ -273,12 +283,14 @@ impl App {
                 self.searching = false;
                 self.acquire_editing = false;
                 self.sync_view = None;
+                self.merge_view = None;
                 self.tab = self.tab.next();
             }
             Action::PrevTab => {
                 self.searching = false;
                 self.acquire_editing = false;
                 self.sync_view = None;
+                self.merge_view = None;
                 self.tab = self.tab.prev();
             }
             Action::MoveDown => self.move_selection(1),
@@ -323,18 +335,54 @@ impl App {
             }
             Action::StageGlobalToProject => {
                 if let Some(view) = &mut self.sync_view {
+                    if let Some(key) = view.current_item().map(|i| i.citekey.clone()) {
+                        view.custom_merges.remove(&key);
+                    }
                     view.stage_current(StagedDecision::UseGlobalToProject);
                 }
             }
             Action::StageProjectToGlobal => {
                 if let Some(view) = &mut self.sync_view {
+                    if let Some(key) = view.current_item().map(|i| i.citekey.clone()) {
+                        view.custom_merges.remove(&key);
+                    }
                     view.stage_current(StagedDecision::UseProjectToGlobal);
                 }
             }
             Action::StageIgnore => {
                 if let Some(view) = &mut self.sync_view {
+                    if let Some(key) = view.current_item().map(|i| i.citekey.clone()) {
+                        view.custom_merges.remove(&key);
+                    }
                     view.stage_current(StagedDecision::Ignore);
                 }
+            }
+            Action::MergePickGlobal => {
+                if let Some(mv) = &mut self.merge_view {
+                    mv.set_current_choice(FieldChoice::Global);
+                }
+            }
+            Action::MergePickProject => {
+                if let Some(mv) = &mut self.merge_view {
+                    mv.set_current_choice(FieldChoice::Project);
+                }
+            }
+            Action::MergeConfirm => {
+                if let Some(mv) = self.merge_view.as_ref()
+                    && mv.is_complete()
+                {
+                    let merged = mv.build_merged();
+                    let citekey = mv.citekey.clone();
+                    if let Some(view) = &mut self.sync_view {
+                        view.custom_merges.insert(citekey.clone(), merged);
+                        view.decisions.insert(citekey, StagedDecision::Merge);
+                        view.notice = SyncNotice::None;
+                    }
+                    self.merge_view = None;
+                }
+            }
+            Action::MergeCancel => {
+                self.merge_view = None;
             }
             Action::CloseSync => {
                 self.sync_view = None;
@@ -342,7 +390,8 @@ impl App {
             Action::SubmitAcquire
             | Action::AddSelectedCandidate
             | Action::InspectProjectSync
-            | Action::ApplySync => {
+            | Action::ApplySync
+            | Action::OpenFieldMerge => {
                 // Handled by the event loop with side effects (background fetch / store write).
             }
         }
@@ -359,6 +408,10 @@ impl App {
     }
 
     fn move_selection(&mut self, delta: isize) {
+        if let Some(mv) = &mut self.merge_view {
+            mv.move_selection(delta);
+            return;
+        }
         match self.tab {
             Tab::Library => {
                 let len = self.filtered_entries().len();

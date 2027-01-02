@@ -264,3 +264,42 @@ fn projects_tab_surfaces_conflicts_and_pending_changes() {
     assert!(screen.contains("1 conflict"));
     assert!(screen.contains("2 → Global"));
 }
+
+#[test]
+fn three_pane_field_merge_mixes_global_and_project_fields() {
+    use crate::merge::FieldMergeView;
+
+    let mut app = sample_app();
+    let global_meta = app.entries[0].metadata.clone();
+    let mut project_meta = global_meta.clone();
+    project_meta.title = Some("Modular Elliptic Curves (Project)".into());
+    project_meta.page_range = Some("443-552".into());
+
+    app.merge_view = Some(FieldMergeView::new(
+        "wiles1995".into(),
+        global_meta,
+        project_meta,
+        None,
+        ui::diff_metadata_fields,
+    ));
+
+    let backend = TestBackend::new(120, 24);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    let screen = buffer_text(&terminal);
+    assert!(screen.contains("Global"));
+    assert!(screen.contains("Result — wiles1995"));
+    assert!(screen.contains("Project"));
+    assert!(screen.contains("(choose ← or →)"));
+
+    // Pick Global for title, move down, pick Project for page_range.
+    app.update(Action::MergePickGlobal);
+    app.update(Action::MoveDown);
+    app.update(Action::MergePickProject);
+
+    let mv = app.merge_view.as_ref().unwrap();
+    assert!(mv.is_complete());
+    let merged = mv.build_merged();
+    assert_eq!(merged.title.as_deref(), Some("Modular elliptic curves"));
+    assert_eq!(merged.page_range.as_deref(), Some("443-552"));
+}

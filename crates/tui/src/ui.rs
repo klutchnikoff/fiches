@@ -1,4 +1,5 @@
 use crate::app::{AcquireNotice, App, ProjectStatus, StagedDecision, SyncNotice, SyncView, Tab};
+use crate::merge::{FieldChoice, FieldMergeView, differing_field_count};
 use crate::theme::Theme;
 use fiches_core::{DoctorIssueKind, EntryId, MatchReason, MatchStrength, SyncAction};
 use fiches_i18n::tr;
@@ -36,6 +37,11 @@ pub fn draw(app: &App, frame: &mut Frame) {
     } else {
         (chunks[1], chunks[2])
     };
+    if let Some(mv) = &app.merge_view {
+        draw_field_merge_view(mv, frame, body);
+        draw_status(app, frame, status);
+        return;
+    }
     match app.tab {
         Tab::Library => draw_library(app, frame, body),
         Tab::Projects => draw_projects(app, frame, body),
@@ -430,13 +436,33 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
 
     let mut lines = Vec::new();
     let mut show_stage_actions = false;
+    let mut show_field_merge = false;
     if let Some(item) = view.current_item() {
         lines.push(labeled(&tr!("label-citekey"), &item.citekey));
         lines.push(Line::from(""));
 
         match &item.action {
-            SyncAction::Conflict { conflicts, .. } => {
+            SyncAction::Conflict {
+                entry_id,
+                conflicts,
+                ..
+            } => {
                 show_stage_actions = true;
+                show_field_merge = conflicts.len() >= 2
+                    || app
+                        .entries
+                        .iter()
+                        .find(|e| e.id == *entry_id)
+                        .is_some_and(|e| {
+                            fiches_core::parse_bib(&view.bib_source)
+                                .ok()
+                                .and_then(|recs| {
+                                    recs.into_iter().find(|r| r.citekey == item.citekey)
+                                })
+                                .is_some_and(|r| {
+                                    differing_field_count(&e.metadata, &r.metadata) >= 2
+                                })
+                        });
                 for conflict in conflicts {
                     lines.push(Line::from(Span::styled(
                         conflict.field.clone(),
@@ -518,6 +544,7 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                     });
                 if let Some(before) = reference {
                     let diffs = diff_metadata_fields(before, metadata);
+                    show_field_merge = diffs.len() >= 2;
                     if !diffs.is_empty() {
                         for (field, old_val, new_val) in diffs {
                             lines.push(Line::from(Span::styled(
@@ -590,6 +617,15 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
             Span::styled("<i> ", Style::default().add_modifier(Modifier::BOLD)),
             Span::styled(tr!("sync-action-ignore"), Style::default().fg(theme.muted)),
         ]));
+        if show_field_merge {
+            lines.push(Line::from(vec![
+                Span::styled("<m> ", Style::default().add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr!("sync-action-merge-fields"),
+                    Style::default().fg(theme.merge),
+                ),
+            ]));
+        }
     }
     match &view.notice {
         SyncNotice::Applied => {
@@ -622,7 +658,7 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
     frame.render_widget(detail, panes[1]);
 }
 
-fn diff_metadata_fields(
+pub(crate) fn diff_metadata_fields(
     before: &fiches_core::Metadata,
     after: &fiches_core::Metadata,
 ) -> Vec<(&'static str, String, String)> {
@@ -826,6 +862,112 @@ pub(crate) fn inline_diff_spans(
     };
 
     (build(&old_chars, old_color), build(&new_chars, new_color))
+}
+
+fn draw_field_merge_view(mv: &FieldMergeView, frame: &mut Frame, area: Rect) {
+    let theme = Theme::tokyo_night();
+    let panes = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(33),
+            Constraint::Percentage(34),
+            Constraint::Percentage(33),
+        ])
+        .split(area);
+
+    let mut left_lines = Vec::new();
+    let mut center_lines = Vec::new();
+    let mut right_lines = Vec::new();
+
+    for (idx, row) in mv.rows.iter().enumerate() {
+        let is_selected = idx == mv.selected;
+        let marker = if is_selected { "> " } else { "  " };
+        let field_style = if is_selected {
+            Style::default()
+                .fg(theme.field)
+                .bg(theme.selection_bg)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+                .fg(theme.field)
+                .add_modifier(Modifier::BOLD)
+        };
+
+        let (old_spans, new_spans) = inline_diff_spans(
+            &row.global_display,
+            &row.project_display,
+            theme.global,
+            theme.project,
+        );
+        left_lines.push(Line::from(Span::styled(
+            format!("{marker}{}", row.field),
+            field_style,
+        )));
+        left_lines.push(Line::from(old_spans));
+        left_lines.push(Line::from(""));
+
+        right_lines.push(Line::from(Span::styled(
+            format!("{marker}{}", row.field),
+            field_style,
+        )));
+        right_lines.push(Line::from(new_spans));
+        right_lines.push(Line::from(""));
+
+        center_lines.push(Line::from(Span::styled(
+            format!("{marker}{}", row.field),
+            field_style,
+        )));
+        match row.choice {
+            Some(FieldChoice::Global) => {
+                center_lines.push(Line::from(vec![
+                    Span::styled("← ", Style::default().fg(theme.global)),
+                    Span::raw(row.global_display.clone()),
+                ]));
+            }
+            Some(FieldChoice::Project) => {
+                center_lines.push(Line::from(vec![
+                    Span::styled("→ ", Style::default().fg(theme.project)),
+                    Span::raw(row.project_display.clone()),
+                ]));
+            }
+            None => {
+                center_lines.push(Line::from(Span::styled(
+                    tr!("sync-merge-unselected"),
+                    Style::default().fg(theme.conflict),
+                )));
+            }
+        }
+        center_lines.push(Line::from(""));
+    }
+
+    let left = Paragraph::new(left_lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(theme.global))
+                .title(tr!("sync-label-library")),
+        )
+        .wrap(Wrap { trim: true });
+    let center = Paragraph::new(center_lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(theme.merge))
+                .title(format!("{} — {}", tr!("sync-merge-result"), mv.citekey)),
+        )
+        .wrap(Wrap { trim: true });
+    let right = Paragraph::new(right_lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(theme.project))
+                .title(tr!("sync-label-project")),
+        )
+        .wrap(Wrap { trim: true });
+
+    frame.render_widget(left, panes[0]);
+    frame.render_widget(center, panes[1]);
+    frame.render_widget(right, panes[2]);
 }
 
 fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
@@ -1067,7 +1209,9 @@ fn draw_status(app: &App, frame: &mut Frame, area: Rect) {
     } else {
         tr!("status-issues", count = app.doctor.issues.len())
     };
-    let help = if app.searching {
+    let help = if app.merge_view.is_some() {
+        tr!("status-help-merge")
+    } else if app.searching {
         tr!("status-help-search")
     } else if app.tab == Tab::Acquire && app.acquire_editing {
         tr!("status-help-acquire-input")
