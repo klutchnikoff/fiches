@@ -280,6 +280,12 @@ fn draw_doctor(app: &App, frame: &mut Frame, area: Rect) {
                 } => format!("- {project_name}: {citekey}"),
                 DoctorIssueKind::MissingAttachment { path, .. }
                 | DoctorIssueKind::MissingNote { path, .. } => format!("- {}", path.display()),
+                DoctorIssueKind::PotentialDuplicate {
+                    first,
+                    second,
+                    strength,
+                    ..
+                } => format!("- duplicate ({strength:?}): {first} <-> {second}"),
             };
             lines.push(Line::from(text));
         }
