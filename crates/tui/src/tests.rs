@@ -159,8 +159,8 @@ fn acquire_tab_renders_results_and_duplicate_warnings() {
 }
 
 #[test]
-fn sync_view_renders_field_level_conflicts() {
-    use crate::app::{SyncNotice, SyncView};
+fn sync_view_renders_field_level_conflicts_and_staging() {
+    use crate::app::{StagedDecision, SyncView};
     use fiches_core::{FieldConflict, SyncAction, SyncItem, SyncPlan, SyncSummary};
     use serde_json::json;
 
@@ -168,40 +168,52 @@ fn sync_view_renders_field_level_conflicts() {
     let project = app.projects[0].clone();
     let entry_id = app.entries[0].id;
     app.tab = Tab::Projects;
-    app.sync_view = Some(SyncView {
-        project_id: project.id,
-        project_name: project.name,
-        bib_source: String::new(),
-        plan: SyncPlan {
-            items: vec![SyncItem {
-                citekey: "wiles1995".into(),
-                action: SyncAction::Conflict {
-                    entry_id,
-                    conflicts: vec![FieldConflict {
-                        field: "page_range".into(),
-                        base: json!("443-551"),
-                        library: json!("443-552"),
-                        project: json!("444-551"),
-                    }],
-                },
-            }],
-            summary: SyncSummary {
-                conflicts: 1,
-                ..SyncSummary::default()
+    let plan = SyncPlan {
+        items: vec![SyncItem {
+            citekey: "wiles1995".into(),
+            action: SyncAction::Conflict {
+                entry_id,
+                conflicts: vec![FieldConflict {
+                    field: "page_range".into(),
+                    base: json!("443-551"),
+                    library: json!("443-552"),
+                    project: json!("444-551"),
+                }],
             },
+        }],
+        summary: SyncSummary {
+            conflicts: 1,
+            ..SyncSummary::default()
         },
-        selected: 0,
-        notice: SyncNotice::None,
-    });
+    };
+    app.sync_view = Some(SyncView::from_plan(
+        project.id,
+        project.name,
+        String::new(),
+        plan,
+    ));
 
     let backend = TestBackend::new(110, 24);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
     let screen = buffer_text(&terminal);
-    assert!(screen.contains("Conflict"));
+    assert!(screen.contains("[Conflict] wiles1995"));
     assert!(screen.contains("page_range"));
     assert!(screen.contains("Base: 443-551"));
-    assert!(screen.contains("Library: 443-552"));
+    assert!(screen.contains("Global: 443-552"));
     assert!(screen.contains("Project: 444-551"));
+    assert!(screen.contains("<g> Global → Project"));
+    assert!(screen.contains("<p> Project → Global"));
     assert!(!screen.contains("Some("));
+
+    // Staging updates the left badge immediately without touching disk.
+    assert!(app.sync_view.as_ref().unwrap().has_unresolved_conflicts());
+    app.update(Action::StageGlobalToProject);
+    assert_eq!(
+        app.sync_view.as_ref().unwrap().decisions.get("wiles1995"),
+        Some(&StagedDecision::UseGlobalToProject)
+    );
+    assert!(!app.sync_view.as_ref().unwrap().has_unresolved_conflicts());
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    assert!(buffer_text(&terminal).contains("[→ Project] wiles1995"));
 }

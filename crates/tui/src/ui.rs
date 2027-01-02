@@ -1,4 +1,4 @@
-use crate::app::{AcquireNotice, App, SyncNotice, SyncView, Tab};
+use crate::app::{AcquireNotice, App, StagedDecision, SyncNotice, SyncView, Tab};
 use fiches_core::{DoctorIssueKind, EntryId, MatchReason, MatchStrength, SyncAction};
 use fiches_i18n::tr;
 use ratatui::Frame;
@@ -313,7 +313,7 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
     let items: Vec<ListItem> = visible
         .iter()
         .map(|item| {
-            let (tag, color) = sync_action_badge(&item.action);
+            let (tag, color) = sync_item_badge(view, item);
             ListItem::new(Line::from(vec![
                 Span::styled(format!("[{tag}] "), Style::default().fg(color)),
                 Span::raw(item.citekey.clone()),
@@ -337,32 +337,34 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
     frame.render_stateful_widget(list, panes[0], &mut state);
 
     let mut lines = Vec::new();
+    let mut show_stage_actions = false;
     if let Some(item) = view.current_item() {
         lines.push(labeled(&tr!("label-citekey"), &item.citekey));
-        let (badge, color) = sync_action_badge(&item.action);
-        lines.push(Line::from(Span::styled(
-            badge,
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        )));
         lines.push(Line::from(""));
 
         match &item.action {
             SyncAction::Conflict { conflicts, .. } => {
+                show_stage_actions = true;
                 for conflict in conflicts {
                     lines.push(Line::from(Span::styled(
                         conflict.field.clone(),
-                        Style::default().add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(Color::Magenta)
+                            .add_modifier(Modifier::BOLD),
                     )));
-                    lines.push(labeled(
+                    lines.push(colored_labeled(
                         &tr!("sync-label-base"),
+                        Color::DarkGray,
                         &format_json_value(&conflict.base),
                     ));
-                    lines.push(labeled(
+                    lines.push(colored_labeled(
                         &tr!("sync-label-library"),
+                        Color::Cyan,
                         &format_json_value(&conflict.library),
                     ));
-                    lines.push(labeled(
+                    lines.push(colored_labeled(
                         &tr!("sync-label-project"),
+                        Color::Yellow,
                         &format_json_value(&conflict.project),
                     ));
                     lines.push(Line::from(""));
@@ -402,6 +404,7 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                 merged: metadata,
                 ..
             } => {
+                show_stage_actions = true;
                 let reference = app
                     .projects
                     .iter()
@@ -420,15 +423,25 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                         for (field, old_val, new_val) in diffs {
                             lines.push(Line::from(Span::styled(
                                 field,
-                                Style::default().add_modifier(Modifier::BOLD),
+                                Style::default()
+                                    .fg(Color::Magenta)
+                                    .add_modifier(Modifier::BOLD),
                             )));
-                            lines.push(labeled(&tr!("sync-label-base"), &old_val));
-                            let target_label = match &item.action {
-                                SyncAction::PullFromProject { .. } => tr!("sync-label-project"),
-                                SyncAction::PushToProject { .. } => tr!("sync-label-library"),
-                                _ => tr!("sync-action-merged"),
+                            lines.push(colored_labeled(
+                                &tr!("sync-label-base"),
+                                Color::DarkGray,
+                                &old_val,
+                            ));
+                            let (target_label, target_color) = match &item.action {
+                                SyncAction::PullFromProject { .. } => {
+                                    (tr!("sync-label-project"), Color::Yellow)
+                                }
+                                SyncAction::PushToProject { .. } => {
+                                    (tr!("sync-label-library"), Color::Cyan)
+                                }
+                                _ => (tr!("sync-badge-merged"), Color::Green),
                             };
-                            lines.push(labeled(&target_label, &new_val));
+                            lines.push(colored_labeled(&target_label, target_color, &new_val));
                             lines.push(Line::from(""));
                         }
                     } else if let Some(title) = &metadata.title {
@@ -445,25 +458,38 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
             SyncAction::Unchanged { .. } => {}
         }
     }
+    if show_stage_actions {
+        lines.push(Line::from(vec![
+            Span::styled("<g> ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(tr!("sync-label-library"), Style::default().fg(Color::Cyan)),
+            Span::raw(" → "),
+            Span::styled(
+                tr!("sync-label-project"),
+                Style::default().fg(Color::Yellow),
+            ),
+        ]));
+        lines.push(Line::from(vec![
+            Span::styled("<p> ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tr!("sync-label-project"),
+                Style::default().fg(Color::Yellow),
+            ),
+            Span::raw(" → "),
+            Span::styled(tr!("sync-label-library"), Style::default().fg(Color::Cyan)),
+        ]));
+        lines.push(Line::from(vec![
+            Span::styled("<i> ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tr!("sync-action-ignore"),
+                Style::default().fg(Color::DarkGray),
+            ),
+        ]));
+    }
     match &view.notice {
         SyncNotice::Applied => {
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 tr!("sync-applied"),
-                Style::default().fg(Color::Green),
-            )));
-        }
-        SyncNotice::ResolvedLibrary => {
-            lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled(
-                tr!("sync-resolved-library"),
-                Style::default().fg(Color::Green),
-            )));
-        }
-        SyncNotice::ResolvedProject => {
-            lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled(
-                tr!("sync-resolved-project"),
                 Style::default().fg(Color::Green),
             )));
         }
@@ -612,21 +638,32 @@ fn format_json_value(value: &serde_json::Value) -> String {
     }
 }
 
-fn sync_action_badge(action: &SyncAction) -> (String, Color) {
-    match action {
-        SyncAction::PullFromProject { .. } => (tr!("sync-action-pull"), Color::Green),
-        SyncAction::PushToProject { .. } => (tr!("sync-action-push"), Color::Cyan),
-        SyncAction::Merged { .. } => (tr!("sync-action-merged"), Color::Green),
-        SyncAction::Conflict { .. } => (tr!("sync-action-conflict"), Color::Red),
-        SyncAction::NewInProject { .. } => (tr!("sync-action-new"), Color::Yellow),
-        SyncAction::MissingFromProject { .. } => {
-            (tr!("sync-action-missing-project"), Color::Yellow)
-        }
-        SyncAction::MissingFromLibrary { .. } => {
-            (tr!("sync-action-missing-library"), Color::Yellow)
-        }
-        SyncAction::Unchanged { .. } => (String::new(), Color::Reset),
+fn sync_item_badge(view: &SyncView, item: &fiches_core::SyncItem) -> (String, Color) {
+    if let Some(decision) = view.decisions.get(&item.citekey) {
+        return match decision {
+            StagedDecision::UseProjectToGlobal => (tr!("sync-badge-to-global"), Color::Cyan),
+            StagedDecision::UseGlobalToProject => (tr!("sync-badge-to-project"), Color::Yellow),
+            StagedDecision::Merge => (tr!("sync-badge-merged"), Color::Green),
+            StagedDecision::Ignore => (tr!("sync-badge-ignored"), Color::DarkGray),
+            StagedDecision::UnresolvedConflict => (tr!("sync-badge-conflict"), Color::Red),
+        };
     }
+    match &item.action {
+        SyncAction::NewInProject { .. } => (tr!("sync-badge-new"), Color::Yellow),
+        SyncAction::MissingFromProject { .. } => (tr!("sync-badge-missing-project"), Color::Yellow),
+        SyncAction::MissingFromLibrary { .. } => (tr!("sync-badge-missing-library"), Color::Cyan),
+        _ => (String::new(), Color::Reset),
+    }
+}
+
+fn colored_labeled(label: &str, color: Color, value: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            format!("{label}: "),
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(value.to_string()),
+    ])
 }
 
 fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
