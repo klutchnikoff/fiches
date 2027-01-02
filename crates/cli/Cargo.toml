@@ -7,7 +7,7 @@ repository.workspace = true
 description = "Command-line adapter for fiches"
 
 [[bin]]
-name = "fiches"
+name = "fiches-cli"
 path = "src/main.rs"
 
 [lints]
