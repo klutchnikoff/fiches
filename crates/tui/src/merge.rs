@@ -1,4 +1,4 @@
-use fiches_core::Metadata;
+use fiches_core::{Metadata, MetadataField};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldChoice {
@@ -8,7 +8,7 @@ pub enum FieldChoice {
 
 #[derive(Clone, Debug)]
 pub struct MergeFieldRow {
-    pub field: &'static str,
+    pub field: MetadataField,
     pub global_display: String,
     pub project_display: String,
     pub choice: Option<FieldChoice>,
@@ -29,15 +29,15 @@ impl FieldMergeView {
         global_meta: Metadata,
         project_meta: Metadata,
         base_meta: Option<&Metadata>,
-        formatter: impl Fn(&Metadata, &Metadata) -> Vec<(&'static str, String, String)>,
+        formatter: impl Fn(&Metadata, &Metadata) -> Vec<(MetadataField, String, String)>,
     ) -> Self {
         let diffs = formatter(&global_meta, &project_meta);
         let rows = diffs
             .into_iter()
             .map(|(field, global_display, project_display)| {
                 let choice = base_meta.and_then(|base| {
-                    let g_eq_b = field_eq(&global_meta, base, field);
-                    let p_eq_b = field_eq(&project_meta, base, field);
+                    let g_eq_b = global_meta.field_eq(base, field);
+                    let p_eq_b = project_meta.field_eq(base, field);
                     if p_eq_b && !g_eq_b {
                         Some(FieldChoice::Global)
                     } else if g_eq_b && !p_eq_b {
@@ -86,7 +86,7 @@ impl FieldMergeView {
         let mut merged = self.global_meta.clone();
         for row in &self.rows {
             if row.choice == Some(FieldChoice::Project) {
-                copy_field(&mut merged, &self.project_meta, row.field);
+                merged.copy_field_from(&self.project_meta, row.field);
             }
         }
         merged
@@ -94,70 +94,5 @@ impl FieldMergeView {
 }
 
 pub fn differing_field_count(a: &Metadata, b: &Metadata) -> usize {
-    let mut count = 0;
-    macro_rules! check {
-        ($field:ident) => {
-            if a.$field != b.$field {
-                count += 1;
-            }
-        };
-    }
-    check!(entry_type);
-    check!(title);
-    check!(authors);
-    check!(editors);
-    check!(date);
-    check!(container);
-    check!(publisher);
-    check!(page_range);
-    check!(volume);
-    check!(issue);
-    check!(edition);
-    check!(version);
-    check!(language);
-    check!(url);
-    check!(identifiers);
-    count
-}
-
-fn field_eq(a: &Metadata, b: &Metadata, field: &str) -> bool {
-    match field {
-        "entry_type" => a.entry_type == b.entry_type,
-        "title" => a.title == b.title,
-        "authors" => a.authors == b.authors,
-        "editors" => a.editors == b.editors,
-        "date" => a.date == b.date,
-        "container" => a.container == b.container,
-        "publisher" => a.publisher == b.publisher,
-        "page_range" => a.page_range == b.page_range,
-        "volume" => a.volume == b.volume,
-        "issue" => a.issue == b.issue,
-        "edition" => a.edition == b.edition,
-        "version" => a.version == b.version,
-        "language" => a.language == b.language,
-        "url" => a.url == b.url,
-        "identifiers" => a.identifiers == b.identifiers,
-        _ => true,
-    }
-}
-
-fn copy_field(target: &mut Metadata, source: &Metadata, field: &str) {
-    match field {
-        "entry_type" => target.entry_type = source.entry_type,
-        "title" => target.title = source.title.clone(),
-        "authors" => target.authors = source.authors.clone(),
-        "editors" => target.editors = source.editors.clone(),
-        "date" => target.date = source.date,
-        "container" => target.container = source.container.clone(),
-        "publisher" => target.publisher = source.publisher.clone(),
-        "page_range" => target.page_range = source.page_range.clone(),
-        "volume" => target.volume = source.volume.clone(),
-        "issue" => target.issue = source.issue.clone(),
-        "edition" => target.edition = source.edition.clone(),
-        "version" => target.version = source.version.clone(),
-        "language" => target.language = source.language.clone(),
-        "url" => target.url = source.url.clone(),
-        "identifiers" => target.identifiers = source.identifiers.clone(),
-        _ => {}
-    }
+    a.differing_fields(b).len()
 }

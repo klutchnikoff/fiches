@@ -26,7 +26,7 @@ pub use error::{CoreError, Result};
 pub use id::{EntryId, ProjectId};
 pub use model::{
     Attachment, AttachmentRole, BaseSnapshot, Container, Entry, EntryType, Identifiers, Metadata,
-    NoteLink, PartialDate, Person, ProjectEntryLink, ProjectLink, Publisher,
+    MetadataField, NoteLink, PartialDate, Person, ProjectEntryLink, ProjectLink, Publisher,
 };
 pub use store::{FsStore, LibraryStore};
 pub use sync::{FieldConflict, SyncAction, SyncItem, SyncPlan, SyncSummary, plan_sync};

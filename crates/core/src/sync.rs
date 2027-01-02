@@ -1,9 +1,7 @@
 use crate::bib::BibRecord;
 use crate::duplicates::find_matches;
 use crate::id::EntryId;
-use crate::model::{
-    Container, Entry, EntryType, Identifiers, Metadata, PartialDate, Person, ProjectLink, Publisher,
-};
+use crate::model::{Entry, Metadata, MetadataField, ProjectLink};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -196,47 +194,28 @@ fn merge_three_way(
     let mut conflicts = Vec::new();
     let mut update_library = false;
     let mut update_project = false;
+    let mut merged = library.clone();
 
-    macro_rules! merge_field {
-        ($field:ident) => {{
-            let b = &base.$field;
-            let l = &library.$field;
-            let p = &project.$field;
-            if l == p {
-                l.clone()
-            } else if l == b {
-                update_library = true;
-                p.clone()
-            } else if p == b {
-                update_project = true;
-                l.clone()
-            } else {
-                conflicts.push(FieldConflict {
-                    field: stringify!($field).to_string(),
-                    base: json_val(b),
-                    library: json_val(l),
-                    project: json_val(p),
-                });
-                l.clone()
-            }
-        }};
+    for field in MetadataField::ALL {
+        let l_eq_p = library.field_eq(project, field);
+        let l_eq_b = library.field_eq(base, field);
+        let p_eq_b = project.field_eq(base, field);
+        if l_eq_p {
+            continue;
+        } else if l_eq_b {
+            update_library = true;
+            merged.copy_field_from(project, field);
+        } else if p_eq_b {
+            update_project = true;
+        } else {
+            conflicts.push(FieldConflict {
+                field: field.as_str().to_string(),
+                base: field_json(base, field),
+                library: field_json(library, field),
+                project: field_json(project, field),
+            });
+        }
     }
-
-    let entry_type: EntryType = merge_field!(entry_type);
-    let title: Option<String> = merge_field!(title);
-    let authors: Vec<Person> = merge_field!(authors);
-    let editors: Vec<Person> = merge_field!(editors);
-    let date: Option<PartialDate> = merge_field!(date);
-    let container: Option<Container> = merge_field!(container);
-    let publisher: Option<Publisher> = merge_field!(publisher);
-    let page_range: Option<String> = merge_field!(page_range);
-    let volume: Option<String> = merge_field!(volume);
-    let issue: Option<String> = merge_field!(issue);
-    let edition: Option<String> = merge_field!(edition);
-    let version: Option<String> = merge_field!(version);
-    let language: Option<String> = merge_field!(language);
-    let url: Option<String> = merge_field!(url);
-    let identifiers: Identifiers = merge_field!(identifiers);
 
     if !conflicts.is_empty() {
         return SyncAction::Conflict {
@@ -247,23 +226,7 @@ fn merge_three_way(
 
     SyncAction::Merged {
         entry_id,
-        merged: Metadata {
-            entry_type,
-            title,
-            authors,
-            editors,
-            date,
-            container,
-            publisher,
-            page_range,
-            volume,
-            issue,
-            edition,
-            version,
-            language,
-            url,
-            identifiers,
-        },
+        merged,
         update_library,
         update_project,
     }
@@ -274,33 +237,34 @@ fn collect_diff_without_base(
     project: &Metadata,
     conflicts: &mut Vec<FieldConflict>,
 ) {
-    macro_rules! check_field {
-        ($field:ident) => {
-            if library.$field != project.$field {
-                conflicts.push(FieldConflict {
-                    field: stringify!($field).to_string(),
-                    base: Value::Null,
-                    library: json_val(&library.$field),
-                    project: json_val(&project.$field),
-                });
-            }
-        };
+    for field in library.differing_fields(project) {
+        conflicts.push(FieldConflict {
+            field: field.as_str().to_string(),
+            base: Value::Null,
+            library: field_json(library, field),
+            project: field_json(project, field),
+        });
     }
-    check_field!(entry_type);
-    check_field!(title);
-    check_field!(authors);
-    check_field!(editors);
-    check_field!(date);
-    check_field!(container);
-    check_field!(publisher);
-    check_field!(page_range);
-    check_field!(volume);
-    check_field!(issue);
-    check_field!(edition);
-    check_field!(version);
-    check_field!(language);
-    check_field!(url);
-    check_field!(identifiers);
+}
+
+fn field_json(meta: &Metadata, field: MetadataField) -> Value {
+    match field {
+        MetadataField::EntryType => json_val(&meta.entry_type),
+        MetadataField::Title => json_val(&meta.title),
+        MetadataField::Authors => json_val(&meta.authors),
+        MetadataField::Editors => json_val(&meta.editors),
+        MetadataField::Date => json_val(&meta.date),
+        MetadataField::Container => json_val(&meta.container),
+        MetadataField::Publisher => json_val(&meta.publisher),
+        MetadataField::PageRange => json_val(&meta.page_range),
+        MetadataField::Volume => json_val(&meta.volume),
+        MetadataField::Issue => json_val(&meta.issue),
+        MetadataField::Edition => json_val(&meta.edition),
+        MetadataField::Version => json_val(&meta.version),
+        MetadataField::Language => json_val(&meta.language),
+        MetadataField::Url => json_val(&meta.url),
+        MetadataField::Identifiers => json_val(&meta.identifiers),
+    }
 }
 
 fn json_val<T: Serialize>(value: &T) -> Value {
