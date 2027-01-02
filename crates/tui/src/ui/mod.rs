@@ -252,10 +252,164 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
             }
         }
     }
+    let right_rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(0), Constraint::Length(6)])
+        .split(panes[1]);
     let detail = Paragraph::new(lines)
         .block(Block::default().borders(Borders::ALL))
         .wrap(Wrap { trim: true });
-    frame.render_widget(detail, panes[1]);
+    frame.render_widget(detail, right_rows[0]);
+
+    let asset_cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(right_rows[1]);
+    let current_entry = app.current_entry();
+
+    let mut pdf_lines = vec![Line::from(vec![
+        Span::styled(
+            "<o> ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(tr!("library-add-pdf")),
+    ])];
+    if let Some(entry) = current_entry {
+        if entry.attachments.is_empty() {
+            pdf_lines.push(Line::from(Span::styled(
+                tr!("library-pdf-empty"),
+                Style::default().fg(theme.muted),
+            )));
+        } else {
+            for att in &entry.attachments {
+                let name = att
+                    .path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("file.pdf");
+                pdf_lines.push(Line::from(vec![
+                    Span::styled("• ", Style::default().fg(theme.project)),
+                    Span::raw(name.to_string()),
+                ]));
+            }
+        }
+    }
+    frame.render_widget(
+        Paragraph::new(pdf_lines)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(tr!("label-pdfs")),
+            )
+            .wrap(Wrap { trim: true }),
+        asset_cols[0],
+    );
+
+    let mut note_lines = vec![Line::from(vec![
+        Span::styled(
+            "<n> ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(tr!("library-new-note")),
+    ])];
+    if let Some(entry) = current_entry {
+        if entry.notes.is_empty() {
+            note_lines.push(Line::from(Span::styled(
+                tr!("library-notes-empty"),
+                Style::default().fg(theme.muted),
+            )));
+        } else {
+            for note in &entry.notes {
+                let name = note
+                    .path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("note.md");
+                note_lines.push(Line::from(vec![
+                    Span::styled("• ", Style::default().fg(theme.global)),
+                    Span::raw(name.to_string()),
+                ]));
+            }
+        }
+    }
+    frame.render_widget(
+        Paragraph::new(note_lines)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(tr!("label-notes")),
+            )
+            .wrap(Wrap { trim: true }),
+        asset_cols[1],
+    );
+
+    if app.pdf_editing {
+        let extra = app.pdf_completions.len().min(6) as u16;
+        let height = 3 + extra + u16::from(app.pdf_error.is_some());
+        let popup = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Percentage(30),
+                Constraint::Length(height),
+                Constraint::Min(0),
+            ])
+            .split(frame.area())[1];
+        let popup = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(10),
+                Constraint::Percentage(80),
+                Constraint::Percentage(10),
+            ])
+            .split(popup)[1];
+        frame.render_widget(ratatui::widgets::Clear, popup);
+        let mut content = vec![acquire::query_with_cursor(&app.pdf_input, app.pdf_cursor)];
+        let visible_start = app
+            .pdf_selected
+            .map(|sel| sel.saturating_sub(5))
+            .unwrap_or(0);
+        for (offset, suggestion) in app
+            .pdf_completions
+            .iter()
+            .enumerate()
+            .skip(visible_start)
+            .take(6)
+        {
+            let selected = app.pdf_selected == Some(offset);
+            let style = if selected {
+                Style::default()
+                    .bg(theme.selection_bg)
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.muted)
+            };
+            let prefix = if selected { "> " } else { "  " };
+            content.push(Line::from(Span::styled(
+                format!("{prefix}{suggestion}"),
+                style,
+            )));
+        }
+        if let Some(err) = &app.pdf_error {
+            content.push(Line::from(Span::styled(
+                err.clone(),
+                Style::default().fg(theme.conflict),
+            )));
+        }
+        frame.render_widget(
+            Paragraph::new(content).block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(theme.accent))
+                    .title(tr!("library-pdf-prompt")),
+            ),
+            popup,
+        );
+    }
 }
 
 fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
@@ -395,6 +549,8 @@ fn draw_status(app: &App, frame: &mut Frame, area: Rect) {
     };
     let help = if app.overlay.is_some() {
         tr!("status-help-overlay")
+    } else if app.pdf_editing {
+        tr!("status-help-pdf-input")
     } else if app.merge_view.is_some() {
         tr!("status-help-merge")
     } else if app.searching {

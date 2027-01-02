@@ -1,5 +1,6 @@
 mod app;
 mod merge;
+mod path_complete;
 mod prefs;
 mod theme;
 mod ui;
@@ -20,8 +21,8 @@ use crossterm::terminal::{
 };
 use fiches_acquire::to_core_metadata;
 use fiches_core::{
-    Entry, EntryResolution, FsStore, LibraryStore, SyncAction, apply_decisions, find_matches,
-    parse_bib, plan_sync,
+    AttachmentRole, Entry, EntryResolution, FsStore, LibraryStore, SyncAction, apply_decisions,
+    attach_pdf, create_note, find_matches, parse_bib, plan_sync, resolve_asset_path,
 };
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -200,6 +201,30 @@ fn event_loop(
                 }
                 Action::ApplySync => {
                     apply_staged_sync(store, app)?;
+                }
+                Action::OpenPdf => {
+                    if let Some(entry) = app.current_entry()
+                        && let Some(attachment) = entry.attachments.first()
+                    {
+                        let path = resolve_asset_path(store, &attachment.path);
+                        let _ = open_external(&path);
+                    }
+                }
+                Action::OpenNote => {
+                    open_or_create_note(terminal, store, app)?;
+                }
+                Action::SubmitAttachPdf => {
+                    if let Some(idx) = app.pdf_selected
+                        && let Some(chosen) = app.pdf_completions.get(idx).cloned()
+                    {
+                        let is_dir = chosen.ends_with('/');
+                        app.update(Action::PdfTabComplete);
+                        if !is_dir {
+                            attach_pdf_from_input(store, app)?;
+                        }
+                    } else {
+                        attach_pdf_from_input(store, app)?;
+                    }
                 }
                 Action::OverlayNextValue | Action::OverlayPrevValue => {
                     app.update(action);
@@ -404,6 +429,23 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             _ => None,
         };
     }
+    if app.pdf_editing {
+        return match code {
+            KeyCode::Esc => Some(Action::PdfCancelInput),
+            KeyCode::Enter => Some(Action::SubmitAttachPdf),
+            KeyCode::Tab => Some(Action::PdfTabComplete),
+            KeyCode::Down => Some(Action::PdfSelectNext),
+            KeyCode::Up => Some(Action::PdfSelectPrev),
+            KeyCode::Backspace => Some(Action::PdfBackspace),
+            KeyCode::Delete => Some(Action::PdfDelete),
+            KeyCode::Left => Some(Action::PdfCursorLeft),
+            KeyCode::Right => Some(Action::PdfCursorRight),
+            KeyCode::Home => Some(Action::PdfCursorHome),
+            KeyCode::End => Some(Action::PdfCursorEnd),
+            KeyCode::Char(ch) => Some(Action::PdfInput(ch)),
+            _ => None,
+        };
+    }
     if app.searching {
         return match code {
             KeyCode::Esc => Some(Action::ClearSearch),
@@ -497,6 +539,85 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
         KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp),
         KeyCode::Char('/') => Some(Action::StartSearch),
         KeyCode::Char('a') => Some(Action::OpenAcquire),
+        KeyCode::Char('o') if app.tab == Tab::Library => Some(Action::StartAttachPdf),
+        KeyCode::Char('O') if app.tab == Tab::Library => Some(Action::OpenPdf),
+        KeyCode::Char('n') if app.tab == Tab::Library => Some(Action::OpenNote),
         _ => None,
     }
+}
+
+fn attach_pdf_from_input(store: &FsStore, app: &mut App) -> Result<(), TuiError> {
+    let Some(entry_id) = app.current_entry().map(|e| e.id) else {
+        app.pdf_editing = false;
+        return Ok(());
+    };
+    let expanded = path_complete::expand_user_path(&app.pdf_input);
+    if expanded.as_os_str().is_empty() {
+        app.pdf_editing = false;
+        app.pdf_completions.clear();
+        app.pdf_error = None;
+        return Ok(());
+    }
+    match attach_pdf(store, entry_id, &expanded, AttachmentRole::Published) {
+        Ok(_) => {
+            app.reload(store)?;
+            app.pdf_editing = false;
+            app.pdf_input.clear();
+            app.pdf_completions.clear();
+            app.pdf_error = None;
+        }
+        Err(err) => {
+            app.pdf_error = Some(err.to_string());
+        }
+    }
+    Ok(())
+}
+
+fn open_external(path: &std::path::Path) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let cmd = "open";
+    #[cfg(not(target_os = "macos"))]
+    let cmd = "xdg-open";
+    std::process::Command::new(cmd).arg(path).spawn()?;
+    Ok(())
+}
+
+fn open_or_create_note(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    store: &FsStore,
+    app: &mut App,
+) -> Result<(), TuiError> {
+    let Some(entry_id) = app.current_entry().map(|e| e.id) else {
+        return Ok(());
+    };
+    let rel_path = match app.current_entry().and_then(|e| e.notes.first()) {
+        Some(note) => note.path.clone(),
+        None => {
+            let note = create_note(store, entry_id, None)?;
+            app.reload(store)?;
+            note.path
+        }
+    };
+    let abs_path = resolve_asset_path(store, &rel_path);
+    let editor = std::env::var("EDITOR")
+        .ok()
+        .filter(|e| !e.trim().is_empty())
+        .unwrap_or_else(|| "vi".to_string());
+
+    let _ = disable_raw_mode();
+    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
+    let _ = terminal.show_cursor();
+
+    let mut parts = editor.split_whitespace();
+    if let Some(program) = parts.next() {
+        let _ = std::process::Command::new(program)
+            .args(parts)
+            .arg(&abs_path)
+            .status();
+    }
+
+    let _ = enable_raw_mode();
+    let _ = execute!(terminal.backend_mut(), EnterAlternateScreen);
+    let _ = terminal.clear();
+    Ok(())
 }

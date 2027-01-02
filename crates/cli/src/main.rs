@@ -2,8 +2,9 @@ use bibsource::{Client as SourceClient, ClientConfig, Provider, Search};
 use clap::{Parser, Subcommand, ValueEnum};
 use fiches_acquire::to_core_metadata;
 use fiches_core::{
-    BaseSnapshot, DoctorReport, Entry, FsStore, LibraryStore, ProjectId, ProjectLink, SyncAction,
-    SyncPlan, apply_sync, find_matches, parse_bib, plan_sync, run_doctor,
+    AttachmentRole, BaseSnapshot, DoctorReport, Entry, EntryId, FsStore, LibraryStore, ProjectId,
+    ProjectLink, SyncAction, SyncPlan, apply_sync, attach_pdf, create_note, find_matches,
+    parse_bib, plan_sync, resolve_asset_path, run_doctor,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,8 +32,30 @@ enum CliError {
     Json(#[from] serde_json::Error),
     #[error("bibliographic acquisition error: {0}")]
     Source(#[from] bibsource::Error),
+    /// Invalid entry identifier.
+    #[error("invalid entry ID: {0}")]
+    InvalidEntryId(String),
     #[error("async runtime error: {0}")]
     Runtime(std::io::Error),
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum RoleArg {
+    Published,
+    Preprint,
+    Supplement,
+    Other,
+}
+
+impl From<RoleArg> for AttachmentRole {
+    fn from(value: RoleArg) -> Self {
+        match value {
+            RoleArg::Published => Self::Published,
+            RoleArg::Preprint => Self::Preprint,
+            RoleArg::Supplement => Self::Supplement,
+            RoleArg::Other => Self::Other,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -129,6 +152,30 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Copy a PDF into the library (`pdfs/`) and attach it to an entry.
+    Attach {
+        /// Entry ID (UUID).
+        entry_id: String,
+        /// Path to the PDF file to copy into the library.
+        pdf_path: PathBuf,
+        /// Attachment role.
+        #[arg(long, value_enum, default_value_t = RoleArg::Published)]
+        role: RoleArg,
+        /// Output the attachment metadata as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create and link a Markdown note inside the library (`notes/`).
+    Note {
+        /// Entry ID (UUID).
+        entry_id: String,
+        /// Optional human-readable label for this note.
+        #[arg(long)]
+        label: Option<String>,
+        /// Output the note link metadata as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Check library health: missing project `.bib` files, PDFs, notes, and dangling mappings.
     Doctor {
         /// Output the report as JSON.
@@ -182,8 +229,54 @@ fn run(cli: Cli) -> Result<ExitCode, CliError> {
             add,
             json,
         } => run_fetch(&store, query, source, limit, mailto, add, json),
+        Command::Attach {
+            entry_id,
+            pdf_path,
+            role,
+            json,
+        } => run_attach(&store, &entry_id, &pdf_path, role.into(), json),
+        Command::Note {
+            entry_id,
+            label,
+            json,
+        } => run_note(&store, &entry_id, label, json),
         Command::Doctor { json } => run_doctor_cmd(&store, json),
     }
+}
+
+fn run_attach(
+    store: &FsStore,
+    entry_id: &str,
+    pdf_path: &Path,
+    role: AttachmentRole,
+    json: bool,
+) -> Result<ExitCode, CliError> {
+    let id =
+        EntryId::from_str(entry_id).map_err(|_| CliError::InvalidEntryId(entry_id.to_string()))?;
+    let attachment = attach_pdf(store, id, pdf_path, role)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&attachment)?);
+    } else {
+        println!("{}", resolve_asset_path(store, &attachment.path).display());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_note(
+    store: &FsStore,
+    entry_id: &str,
+    label: Option<String>,
+    json: bool,
+) -> Result<ExitCode, CliError> {
+    let id =
+        EntryId::from_str(entry_id).map_err(|_| CliError::InvalidEntryId(entry_id.to_string()))?;
+    let note = create_note(store, id, label)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&note)?);
+    } else {
+        println!("{}", resolve_asset_path(store, &note.path).display());
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_link(

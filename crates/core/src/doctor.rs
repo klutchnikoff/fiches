@@ -88,7 +88,8 @@ pub fn run_doctor(store: &dyn LibraryStore) -> Result<DoctorReport> {
 
     for entry in &entries {
         for attachment in &entry.attachments {
-            if !attachment.path.exists() {
+            let resolved = resolve_path(store, &attachment.path);
+            if !resolved.exists() {
                 issues.push(DoctorIssue {
                     kind: DoctorIssueKind::MissingAttachment {
                         entry_id: entry.id,
@@ -98,7 +99,8 @@ pub fn run_doctor(store: &dyn LibraryStore) -> Result<DoctorReport> {
             }
         }
         for note in &entry.notes {
-            if !note.path.exists() {
+            let resolved = resolve_path(store, &note.path);
+            if !resolved.exists() {
                 issues.push(DoctorIssue {
                     kind: DoctorIssueKind::MissingNote {
                         entry_id: entry.id,
@@ -125,4 +127,14 @@ pub fn run_doctor(store: &dyn LibraryStore) -> Result<DoctorReport> {
         projects_checked: projects.len(),
         issues,
     })
+}
+
+fn resolve_path(store: &dyn LibraryStore, path: &std::path::Path) -> PathBuf {
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    match store.root() {
+        Some(root) => root.join(path),
+        None => path.to_path_buf(),
+    }
 }

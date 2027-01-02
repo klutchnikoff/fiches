@@ -10,6 +10,12 @@ use std::path::{Path, PathBuf};
 
 /// Storage contract for the personal library.
 pub trait LibraryStore {
+    /// Optional filesystem root used to resolve relative asset paths
+    /// (`pdfs/...`, `notes/...`).
+    fn root(&self) -> Option<&Path> {
+        None
+    }
+
     fn save_entry(&self, entry: &Entry) -> Result<()>;
     fn load_entry(&self, id: EntryId) -> Result<Entry>;
     fn delete_entry(&self, id: EntryId) -> Result<()>;
@@ -68,6 +74,10 @@ impl FsStore {
 }
 
 impl LibraryStore for FsStore {
+    fn root(&self) -> Option<&Path> {
+        Some(&self.root)
+    }
+
     fn save_entry(&self, entry: &Entry) -> Result<()> {
         write_json_atomic(&self.entry_path(entry.id), entry)
     }
