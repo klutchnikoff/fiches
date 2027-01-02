@@ -189,7 +189,7 @@ fn entry_to_metadata(entry: &BibEntry) -> Metadata {
     metadata.title = entry
         .title()
         .ok()
-        .map(|t| t.format_verbatim().trim().to_string())
+        .map(|t| collapse_whitespace(&t.format_verbatim()))
         .filter(|s| !s.is_empty());
     metadata.authors = entry
         .author()
@@ -213,9 +213,9 @@ fn entry_to_metadata(entry: &BibEntry) -> Metadata {
                 })
                 .collect::<Vec<_>>()
                 .join(", "),
-            PermissiveType::Chunks(chunks) => chunks.format_verbatim(),
+            PermissiveType::Chunks(chunks) => collapse_whitespace(&chunks.format_verbatim()),
         })
-        .filter(|s| !s.trim().is_empty());
+        .filter(|s| !s.is_empty());
     metadata.edition = entry
         .edition()
         .ok()
@@ -262,13 +262,13 @@ fn entry_to_metadata(entry: &BibEntry) -> Metadata {
             EntryType::Periodical => entry
                 .journal()
                 .ok()
-                .map(|c| c.format_verbatim())
-                .filter(|s| !s.trim().is_empty()),
+                .map(|c| collapse_whitespace(&c.format_verbatim()))
+                .filter(|s| !s.is_empty()),
             _ => entry
                 .book_title()
                 .ok()
-                .map(|c| c.format_verbatim())
-                .filter(|s| !s.trim().is_empty()),
+                .map(|c| collapse_whitespace(&c.format_verbatim()))
+                .filter(|s| !s.is_empty()),
         };
         metadata.container = Some(Container {
             entry_type: parent_type,
@@ -364,21 +364,25 @@ fn extract_publisher(entry: &BibEntry) -> Option<Publisher> {
         .publisher()
         .ok()
         .and_then(|pubs| pubs.into_iter().next())
-        .map(|chunks| chunks.format_verbatim())
-        .filter(|s| !s.trim().is_empty())?;
+        .map(|chunks| collapse_whitespace(&chunks.format_verbatim()))
+        .filter(|s| !s.is_empty())?;
     let location = entry
         .location()
         .ok()
-        .map(|chunks| chunks.format_verbatim())
-        .filter(|s| !s.trim().is_empty());
+        .map(|chunks| collapse_whitespace(&chunks.format_verbatim()))
+        .filter(|s| !s.is_empty());
     Some(Publisher { name, location })
 }
 
 fn chunk_field(entry: &BibEntry, key: &str) -> Option<String> {
     entry
         .get(key)
-        .map(|chunks| chunks.format_verbatim().trim().to_string())
+        .map(|chunks| collapse_whitespace(&chunks.format_verbatim()))
         .filter(|s| !s.is_empty())
+}
+
+fn collapse_whitespace(input: &str) -> String {
+    input.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn non_empty(s: Option<&str>) -> Option<&str> {
