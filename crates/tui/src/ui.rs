@@ -353,14 +353,17 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                         conflict.field.clone(),
                         Style::default().add_modifier(Modifier::BOLD),
                     )));
-                    lines.push(labeled(&tr!("sync-label-base"), &conflict.base.to_string()));
+                    lines.push(labeled(
+                        &tr!("sync-label-base"),
+                        &format_json_value(&conflict.base),
+                    ));
                     lines.push(labeled(
                         &tr!("sync-label-library"),
-                        &conflict.library.to_string(),
+                        &format_json_value(&conflict.library),
                     ));
                     lines.push(labeled(
                         &tr!("sync-label-project"),
-                        &conflict.project.to_string(),
+                        &format_json_value(&conflict.project),
                     ));
                     lines.push(Line::from(""));
                 }
@@ -450,6 +453,20 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                 Style::default().fg(Color::Green),
             )));
         }
+        SyncNotice::ResolvedLibrary => {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                tr!("sync-resolved-library"),
+                Style::default().fg(Color::Green),
+            )));
+        }
+        SyncNotice::ResolvedProject => {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                tr!("sync-resolved-project"),
+                Style::default().fg(Color::Green),
+            )));
+        }
         SyncNotice::ConflictRefused => {
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
@@ -479,30 +496,120 @@ fn diff_metadata_fields(
 ) -> Vec<(&'static str, String, String)> {
     let mut diffs = Vec::new();
     macro_rules! check {
-        ($field:ident) => {
+        ($field:ident, $fmt:expr) => {
             if before.$field != after.$field {
-                let old_s = format!("{:?}", before.$field);
-                let new_s = format!("{:?}", after.$field);
-                diffs.push((stringify!($field), old_s, new_s));
+                diffs.push((
+                    stringify!($field),
+                    $fmt(&before.$field),
+                    $fmt(&after.$field),
+                ));
             }
         };
     }
-    check!(entry_type);
-    check!(title);
-    check!(authors);
-    check!(editors);
-    check!(date);
-    check!(container);
-    check!(publisher);
-    check!(page_range);
-    check!(volume);
-    check!(issue);
-    check!(edition);
-    check!(version);
-    check!(language);
-    check!(url);
-    check!(identifiers);
+    check!(entry_type, |v: &fiches_core::EntryType| format!("{v:?}"));
+    check!(title, fmt_opt_str);
+    check!(authors, fmt_people);
+    check!(editors, fmt_people);
+    check!(date, fmt_opt_date);
+    check!(container, fmt_opt_container);
+    check!(publisher, fmt_opt_publisher);
+    check!(page_range, fmt_opt_str);
+    check!(volume, fmt_opt_str);
+    check!(issue, fmt_opt_str);
+    check!(edition, fmt_opt_str);
+    check!(version, fmt_opt_str);
+    check!(language, fmt_opt_str);
+    check!(url, fmt_opt_str);
+    check!(identifiers, fmt_identifiers);
     diffs
+}
+
+fn fmt_opt_str(value: &Option<String>) -> String {
+    value
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("—")
+        .to_string()
+}
+
+fn fmt_people(people: &[fiches_core::Person]) -> String {
+    if people.is_empty() {
+        return "—".to_string();
+    }
+    people
+        .iter()
+        .map(fiches_core::Person::display_name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn fmt_opt_date(date: &Option<fiches_core::PartialDate>) -> String {
+    date.map(|d| d.to_string())
+        .unwrap_or_else(|| "—".to_string())
+}
+
+fn fmt_opt_publisher(publisher: &Option<fiches_core::Publisher>) -> String {
+    match publisher {
+        None => "—".to_string(),
+        Some(p) => match &p.location {
+            Some(loc) => format!("{}, {loc}", p.name),
+            None => p.name.clone(),
+        },
+    }
+}
+
+fn fmt_opt_container(container: &Option<fiches_core::Container>) -> String {
+    let Some(c) = container else {
+        return "—".to_string();
+    };
+    let mut parts = Vec::new();
+    if let Some(title) = &c.title {
+        parts.push(title.clone());
+    }
+    if let Some(vol) = &c.volume {
+        parts.push(format!("vol. {vol}"));
+    }
+    if let Some(issue) = &c.issue {
+        parts.push(format!("no. {issue}"));
+    }
+    if let Some(pub_) = &c.publisher {
+        parts.push(pub_.name.clone());
+    }
+    if parts.is_empty() {
+        "—".to_string()
+    } else {
+        parts.join(", ")
+    }
+}
+
+fn fmt_identifiers(ids: &fiches_core::Identifiers) -> String {
+    let mut parts = Vec::new();
+    for (label, value) in [
+        ("DOI", &ids.doi),
+        ("ISBN", &ids.isbn),
+        ("ISSN", &ids.issn),
+        ("arXiv", &ids.arxiv),
+        ("zbMATH", &ids.zbmath),
+        ("Cairn", &ids.cairn),
+        ("HAL", &ids.hal),
+    ] {
+        if let Some(v) = value {
+            parts.push(format!("{label}: {v}"));
+        }
+    }
+    if parts.is_empty() {
+        "—".to_string()
+    } else {
+        parts.join(", ")
+    }
+}
+
+fn format_json_value(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Null => "—".to_string(),
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
 }
 
 fn sync_action_badge(action: &SyncAction) -> (String, Color) {

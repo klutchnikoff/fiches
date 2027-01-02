@@ -200,7 +200,8 @@ fn sync_view_renders_field_level_conflicts() {
     let screen = buffer_text(&terminal);
     assert!(screen.contains("Conflict"));
     assert!(screen.contains("page_range"));
-    assert!(screen.contains("443-551"));
-    assert!(screen.contains("443-552"));
-    assert!(screen.contains("444-551"));
+    assert!(screen.contains("Base: 443-551"));
+    assert!(screen.contains("Library: 443-552"));
+    assert!(screen.contains("Project: 444-551"));
+    assert!(!screen.contains("Some("));
 }

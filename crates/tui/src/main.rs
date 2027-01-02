@@ -13,7 +13,10 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use fiches_core::{Entry, FsStore, LibraryStore, apply_sync, find_matches, parse_bib, plan_sync};
+use fiches_core::{
+    Entry, FsStore, LibraryStore, ResolutionStrategy, SyncAction, apply_sync, find_matches,
+    parse_bib, plan_sync, resolve_entry,
+};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use std::fs;
@@ -190,6 +193,12 @@ fn event_loop(
                         }
                     }
                 }
+                Action::ResolveKeepLibrary => {
+                    resolve_selected_sync(store, app, ResolutionStrategy::KeepLibrary)?;
+                }
+                Action::ResolveTakeProject => {
+                    resolve_selected_sync(store, app, ResolutionStrategy::TakeProject)?;
+                }
                 other => app.update(other),
             }
         }
@@ -239,6 +248,74 @@ fn spawn_fetch(query: String, mailto: Option<String>, tx: mpsc::Sender<FetchMess
         let issues = response.issues.iter().map(ToString::to_string).collect();
         let _ = tx.send(FetchMessage::Done { results, issues });
     });
+}
+
+fn resolve_selected_sync(
+    store: &FsStore,
+    app: &mut App,
+    strategy: ResolutionStrategy,
+) -> Result<(), TuiError> {
+    let Some(view) = app.sync_view.take() else {
+        return Ok(());
+    };
+    let Some(item) = view.current_item() else {
+        app.sync_view = Some(view);
+        return Ok(());
+    };
+    let entry_id = match &item.action {
+        SyncAction::PullFromProject { entry_id, .. }
+        | SyncAction::PushToProject { entry_id, .. }
+        | SyncAction::Merged { entry_id, .. }
+        | SyncAction::Conflict { entry_id, .. } => *entry_id,
+        _ => {
+            app.sync_view = Some(view);
+            return Ok(());
+        }
+    };
+    let citekey = item.citekey.clone();
+    let project_metadata = match &item.action {
+        SyncAction::PullFromProject { metadata, .. } => Some(metadata.clone()),
+        _ => parse_bib(&view.bib_source).ok().and_then(|records| {
+            records
+                .into_iter()
+                .find(|r| r.citekey == citekey)
+                .map(|r| r.metadata)
+        }),
+    };
+    let Some(project_metadata) = project_metadata else {
+        app.sync_view = Some(view);
+        return Ok(());
+    };
+
+    let mut project = store.load_project(view.project_id)?;
+    let selected = view.selected;
+    match resolve_entry(
+        store,
+        &mut project,
+        &view.bib_source,
+        &citekey,
+        entry_id,
+        &project_metadata,
+        strategy,
+    ) {
+        Ok(()) => {
+            app.reload(store)?;
+            let mut refreshed = load_sync_view(store, &project).unwrap_or(view);
+            let max = refreshed.visible_items().len().saturating_sub(1);
+            refreshed.selected = selected.min(max);
+            refreshed.notice = match strategy {
+                ResolutionStrategy::KeepLibrary => SyncNotice::ResolvedLibrary,
+                ResolutionStrategy::TakeProject => SyncNotice::ResolvedProject,
+            };
+            app.sync_view = Some(refreshed);
+        }
+        Err(err) => {
+            let mut view = view;
+            view.notice = SyncNotice::Error(err.to_string());
+            app.sync_view = Some(view);
+        }
+    }
+    Ok(())
 }
 
 fn load_sync_view(
@@ -301,6 +378,8 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
             KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp),
             KeyCode::Char('a') => Some(Action::ApplySync),
+            KeyCode::Char('l') => Some(Action::ResolveKeepLibrary),
+            KeyCode::Char('p') => Some(Action::ResolveTakeProject),
             _ => None,
         };
     }

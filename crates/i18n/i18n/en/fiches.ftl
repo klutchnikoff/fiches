@@ -10,7 +10,7 @@ status-help-search = Enter: confirm  Esc: clear search  Backspace: delete
 status-help-acquire-input = Enter: search online  Esc: cancel  Backspace: delete
 status-help-acquire = i: edit query  j/k: navigate  Enter: add selected  Tab: switch view
 status-help-projects = j/k: navigate  s/Enter: inspect sync  Tab: switch view  q: quit
-status-help-sync = j/k: navigate  a: apply (if conflict-free)  Esc: back to projects
+status-help-sync = j/k: navigate  l: keep library  p: take project  a: apply all  Esc: back
 status-healthy = Healthy: { $entries } entries, { $projects } projects
 status-issues = { $count ->
     [one] { $count } issue found
@@ -61,6 +61,8 @@ sync-summary = { $unchanged } unchanged · { $merged } merged · { $pull } pull 
 sync-clean = Project and library are in sync.
 sync-applied = Sync plan applied successfully.
 sync-conflict-refused = Refused: resolve conflicts before applying.
+sync-resolved-library = Kept library version and updated the project .bib file.
+sync-resolved-project = Took project version and updated the library entry.
 sync-label-base = Base
 sync-label-library = Library
 sync-label-project = Project

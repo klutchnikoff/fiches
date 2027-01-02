@@ -61,6 +61,8 @@ pub enum AcquireNotice {
 pub enum SyncNotice {
     None,
     Applied,
+    ResolvedLibrary,
+    ResolvedProject,
     ConflictRefused,
     Error(String),
 }
@@ -110,6 +112,8 @@ pub enum Action {
     AddSelectedCandidate,
     InspectProjectSync,
     ApplySync,
+    ResolveKeepLibrary,
+    ResolveTakeProject,
     CloseSync,
 }
 
@@ -240,7 +244,9 @@ impl App {
             Action::SubmitAcquire
             | Action::AddSelectedCandidate
             | Action::InspectProjectSync
-            | Action::ApplySync => {
+            | Action::ApplySync
+            | Action::ResolveKeepLibrary
+            | Action::ResolveTakeProject => {
                 // Handled by the event loop with side effects (background fetch / store write).
             }
         }

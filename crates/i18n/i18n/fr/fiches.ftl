@@ -10,7 +10,7 @@ status-help-search = Entrée : valider  Échap : effacer  Retour : supprimer
 status-help-acquire-input = Entrée : rechercher  Échap : annuler  Retour : supprimer
 status-help-acquire = i : éditer la requête  j/k : naviguer  Entrée : ajouter  Tab : vue
 status-help-projects = j/k : naviguer  s/Entrée : voir synchro  Tab : vue  q : quitter
-status-help-sync = j/k : naviguer  a : appliquer (sans conflit)  Échap : retour projets
+status-help-sync = j/k : naviguer  l : garder bibliothèque  p : prendre projet  a : tout appliquer  Échap : retour
 status-healthy = Sain : { $entries } références, { $projects } projets
 status-issues = { $count ->
     [0] Aucun problème détecté
@@ -63,6 +63,8 @@ sync-summary = { $unchanged } inchangées · { $merged } fusionnées · { $pull 
 sync-clean = Le projet et la bibliothèque sont synchronisés.
 sync-applied = Plan de synchronisation appliqué.
 sync-conflict-refused = Refusé : résolvez les conflits avant d'appliquer.
+sync-resolved-library = Version bibliothèque conservée et .bib du projet mis à jour.
+sync-resolved-project = Version projet retenue et fiche bibliothèque mise à jour.
 sync-label-base = Base
 sync-label-library = Bibliothèque
 sync-label-project = Projet
