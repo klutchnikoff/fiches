@@ -1,5 +1,6 @@
 mod app;
 mod merge;
+mod prefs;
 mod theme;
 mod ui;
 
@@ -81,8 +82,17 @@ fn run(cli: Cli) -> Result<(), TuiError> {
             .map(|h| h.join("fiches-library"))
             .ok_or(TuiError::MissingHome)?,
     };
+    let prefs_path = prefs::default_prefs_path();
+    let loaded_prefs = prefs_path
+        .as_deref()
+        .map(prefs::load_prefs)
+        .unwrap_or_default();
+    fiches_i18n::set_language(loaded_prefs.language);
+
     let store = FsStore::open(library_dir)?;
     let mut app = App::load(&store)?;
+    app.theme_id = loaded_prefs.theme;
+    app.language_choice = loaded_prefs.language;
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -90,7 +100,13 @@ fn run(cli: Cli) -> Result<(), TuiError> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let loop_result = event_loop(&mut terminal, &mut app, &store, cli.mailto);
+    let loop_result = event_loop(
+        &mut terminal,
+        &mut app,
+        &store,
+        cli.mailto,
+        prefs_path.as_deref(),
+    );
 
     let _ = disable_raw_mode();
     let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
@@ -104,6 +120,7 @@ fn event_loop(
     app: &mut App,
     store: &FsStore,
     mailto: Option<String>,
+    prefs_path: Option<&std::path::Path>,
 ) -> Result<(), TuiError> {
     let (tx, rx) = mpsc::channel::<FetchMessage>();
 
@@ -180,6 +197,18 @@ fn event_loop(
                 }
                 Action::ApplySync => {
                     apply_staged_sync(store, app)?;
+                }
+                Action::OverlayNextValue | Action::OverlayPrevValue => {
+                    app.update(action);
+                    if let Some(path) = prefs_path {
+                        let _ = prefs::save_prefs(
+                            path,
+                            &prefs::TuiPrefs {
+                                theme: app.theme_id,
+                                language: app.language_choice,
+                            },
+                        );
+                    }
                 }
                 other => app.update(other),
             }
