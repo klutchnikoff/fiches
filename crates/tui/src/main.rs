@@ -83,7 +83,7 @@ fn event_loop(
         if event::poll(Duration::from_millis(200))?
             && let Event::Key(key) = event::read()?
             && key.kind == KeyEventKind::Press
-            && let Some(action) = map_key(key.code)
+            && let Some(action) = map_key(key.code, app.searching)
         {
             app.update(action);
         }
@@ -93,13 +93,23 @@ fn event_loop(
     }
 }
 
-fn map_key(code: KeyCode) -> Option<Action> {
+fn map_key(code: KeyCode, searching: bool) -> Option<Action> {
+    if searching {
+        return match code {
+            KeyCode::Esc => Some(Action::ClearSearch),
+            KeyCode::Enter => Some(Action::ConfirmSearch),
+            KeyCode::Backspace => Some(Action::SearchBackspace),
+            KeyCode::Char(ch) => Some(Action::SearchInput(ch)),
+            _ => None,
+        };
+    }
     match code {
         KeyCode::Char('q') | KeyCode::Esc => Some(Action::Quit),
         KeyCode::Tab => Some(Action::NextTab),
         KeyCode::BackTab => Some(Action::PrevTab),
         KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
         KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp),
+        KeyCode::Char('/') => Some(Action::StartSearch),
         _ => None,
     }
 }

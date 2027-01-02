@@ -4,7 +4,8 @@ tab-library = Bibliothèque
 tab-projects = Projets
 tab-doctor = Diagnostic
 
-status-help = q : quitter  Tab : changer de vue  j/k : naviguer
+status-help = q : quitter  Tab : changer de vue  j/k : naviguer  / : rechercher
+status-help-search = Entrée : valider  Échap : effacer  Retour : supprimer
 status-healthy = Sain : { $entries } références, { $projects } projets
 status-issues = { $count ->
     [0] Aucun problème détecté
@@ -33,3 +34,5 @@ label-status-missing = Introuvable
 label-used-in = Utilisée dans
 empty-used-in = Liée à aucun projet.
 label-citekey = Clé
+label-search = Recherche
+empty-search = Aucune référence correspondante.

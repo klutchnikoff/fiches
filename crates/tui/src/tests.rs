@@ -80,3 +80,46 @@ fn keyboard_actions_navigate_tabs_and_quit() {
     app.update(Action::Quit);
     assert!(app.should_quit);
 }
+
+#[test]
+fn live_search_filters_by_title_author_and_local_citekey() {
+    let mut app = sample_app();
+    let mut second_meta = Metadata::new(EntryType::Book);
+    second_meta.title = Some("The Art of Computer Programming".into());
+    second_meta.authors = vec![Person {
+        family: "Knuth".into(),
+        given: Some("Donald".into()),
+    }];
+    second_meta.date = Some(PartialDate::new(1968, None, None));
+    app.entries.push(Entry::new(second_meta));
+
+    app.update(Action::StartSearch);
+    assert!(app.searching);
+    for ch in "knuth".chars() {
+        app.update(Action::SearchInput(ch));
+    }
+    assert_eq!(app.filtered_entries().len(), 1);
+    assert_eq!(
+        app.current_entry()
+            .and_then(|e| e.metadata.title.as_deref()),
+        Some("The Art of Computer Programming")
+    );
+
+    let backend = TestBackend::new(80, 24);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    let screen = buffer_text(&terminal);
+    assert!(screen.contains("/knuth_"));
+    assert!(screen.contains("(1/2)"));
+
+    app.update(Action::ClearSearch);
+    assert!(!app.searching);
+    assert_eq!(app.filtered_entries().len(), 2);
+
+    // Filtering by project-local citekey works too.
+    app.update(Action::StartSearch);
+    for ch in "wiles1995a".chars() {
+        app.update(Action::SearchInput(ch));
+    }
+    assert_eq!(app.filtered_entries().len(), 1);
+}

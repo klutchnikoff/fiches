@@ -4,7 +4,8 @@ tab-library = Library
 tab-projects = Projects
 tab-doctor = Doctor
 
-status-help = q: quit  Tab: switch view  j/k: navigate
+status-help = q: quit  Tab: switch view  j/k: navigate  /: search
+status-help-search = Enter: confirm  Esc: clear search  Backspace: delete
 status-healthy = Healthy: { $entries } entries, { $projects } projects
 status-issues = { $count ->
     [one] { $count } issue found
@@ -31,3 +32,5 @@ label-status-missing = Missing
 label-used-in = Used in
 empty-used-in = Not linked to any project.
 label-citekey = Key
+label-search = Search
+empty-search = No matching references.
