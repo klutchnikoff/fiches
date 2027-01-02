@@ -8,6 +8,7 @@ use fiches_core::{
 use fiches_i18n::{LanguageChoice, language_choice as current_language_choice, set_language};
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -577,6 +578,15 @@ impl App {
         })
     }
 
+    /// Focus the Projects tab on the linked project matching `cwd` (or its
+    /// enclosing Git repository), if any. Never links new files silently.
+    pub fn focus_project_for_cwd(&mut self, cwd: &Path) {
+        if let Some(index) = detect_project_for_cwd(&self.projects, cwd) {
+            self.selected_project = index;
+            self.tab = Tab::Projects;
+        }
+    }
+
     pub fn current_entry(&self) -> Option<&Entry> {
         self.filtered_entries().get(self.selected_entry).copied()
     }
@@ -643,6 +653,38 @@ fn compute_project_statuses(
         statuses.insert(project.id, status);
     }
     statuses
+}
+
+pub(crate) fn detect_project_for_cwd(projects: &[ProjectLink], cwd: &Path) -> Option<usize> {
+    let cwd_canon = canonical_or_raw(cwd);
+    let root = find_git_root(&cwd_canon).unwrap_or_else(|| cwd_canon.clone());
+
+    let mut best: Option<(bool, usize)> = None;
+    for (idx, project) in projects.iter().enumerate() {
+        let bib_canon = canonical_or_raw(&project.bib_path);
+        if bib_canon.starts_with(&cwd_canon) {
+            // Exact subtree match under cwd always wins over sibling dirs in the repo.
+            return Some(idx);
+        }
+        if bib_canon.starts_with(&root) && best.is_none() {
+            best = Some((false, idx));
+        }
+    }
+    best.map(|(_, idx)| idx)
+}
+
+fn find_git_root(start: &Path) -> Option<PathBuf> {
+    let mut current = start;
+    loop {
+        if current.join(".git").exists() {
+            return Some(current.to_path_buf());
+        }
+        current = current.parent()?;
+    }
+}
+
+fn canonical_or_raw(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn char_to_byte_index(text: &str, char_idx: usize) -> usize {
