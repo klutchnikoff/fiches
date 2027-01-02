@@ -1,4 +1,4 @@
-use crate::app::{App, Tab};
+use crate::app::{AcquireNotice, App, Tab};
 use fiches_core::DoctorIssueKind;
 use fiches_i18n::tr;
 use ratatui::Frame;
@@ -38,6 +38,7 @@ pub fn draw(app: &App, frame: &mut Frame) {
     match app.tab {
         Tab::Library => draw_library(app, frame, body),
         Tab::Projects => draw_projects(app, frame, body),
+        Tab::Acquire => draw_acquire(app, frame, body),
         Tab::Doctor => draw_doctor(app, frame, body),
     }
     draw_status(app, frame, status);
@@ -60,7 +61,12 @@ fn draw_search_bar(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn draw_tabs(app: &App, frame: &mut Frame, area: Rect) {
-    let titles = [tr!("tab-library"), tr!("tab-projects"), tr!("tab-doctor")];
+    let titles = [
+        tr!("tab-library"),
+        tr!("tab-projects"),
+        tr!("tab-acquire"),
+        tr!("tab-doctor"),
+    ];
     let tabs = Tabs::new(titles)
         .block(
             Block::default()
@@ -251,6 +257,173 @@ fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_widget(detail, panes[1]);
 }
 
+fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(0)])
+        .split(area);
+
+    let cursor = if app.acquire_editing { "_" } else { "" };
+    let border_style = if app.acquire_editing {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default()
+    };
+    let input = Paragraph::new(format!("{}{cursor}", app.acquire_query)).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(border_style)
+            .title(tr!("label-query")),
+    );
+    frame.render_widget(input, rows[0]);
+
+    let panes = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
+        .split(rows[1]);
+
+    if app.acquire_notice == AcquireNotice::Loading {
+        let loading = Paragraph::new(tr!("acquire-loading"))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(tr!("tab-acquire")),
+            )
+            .wrap(Wrap { trim: true });
+        frame.render_widget(loading, panes[0]);
+        frame.render_widget(
+            Paragraph::new("").block(Block::default().borders(Borders::ALL)),
+            panes[1],
+        );
+        return;
+    }
+
+    if app.acquire_results.is_empty() {
+        let message = match &app.acquire_notice {
+            AcquireNotice::Error(err) => err.clone(),
+            AcquireNotice::Added => tr!("acquire-added"),
+            _ if !app.acquire_query.trim().is_empty() => tr!("acquire-empty"),
+            _ => tr!("acquire-idle"),
+        };
+        let empty = Paragraph::new(message)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(tr!("tab-acquire")),
+            )
+            .wrap(Wrap { trim: true });
+        frame.render_widget(empty, panes[0]);
+        frame.render_widget(
+            Paragraph::new(tr!("empty-selection"))
+                .block(Block::default().borders(Borders::ALL))
+                .wrap(Wrap { trim: true }),
+            panes[1],
+        );
+        return;
+    }
+
+    let items: Vec<ListItem> = app
+        .acquire_results
+        .iter()
+        .map(|candidate| {
+            let title = candidate.metadata.title.as_deref().unwrap_or("(untitled)");
+            let year = candidate
+                .metadata
+                .date
+                .map(|d| format!(" ({})", d.year))
+                .unwrap_or_default();
+            let dup = if candidate.duplicates.is_empty() {
+                ""
+            } else {
+                " [!]"
+            };
+            ListItem::new(format!("[{}] {title}{year}{dup}", candidate.provider_label))
+        })
+        .collect();
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(tr!("tab-acquire")),
+        )
+        .highlight_style(
+            Style::default()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol("> ");
+    let mut state = ListState::default();
+    state.select(Some(app.selected_candidate));
+    frame.render_stateful_widget(list, panes[0], &mut state);
+
+    let mut lines = Vec::new();
+    if let Some(candidate) = app.current_candidate() {
+        let m = &candidate.metadata;
+        lines.push(labeled(&tr!("label-provider"), &candidate.provider_label));
+        if let Some(title) = &m.title {
+            lines.push(labeled(&tr!("label-title"), title));
+        }
+        if !m.authors.is_empty() {
+            let authors = m
+                .authors
+                .iter()
+                .map(|a| a.display_name())
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(labeled(&tr!("label-authors"), &authors));
+        }
+        if let Some(date) = m.date {
+            lines.push(labeled(&tr!("label-year"), &date.to_string()));
+        }
+        if let Some(doi) = &m.identifiers.doi {
+            lines.push(labeled(&tr!("label-doi"), doi));
+        }
+        if !candidate.duplicates.is_empty() {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                format!("{}:", tr!("label-possible-duplicates")),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            for dup in &candidate.duplicates {
+                lines.push(Line::from(format!(
+                    "  - {} ({:?})",
+                    dup.entry_id, dup.strength
+                )));
+            }
+        }
+        match &app.acquire_notice {
+            AcquireNotice::Added => {
+                lines.push(Line::from(""));
+                lines.push(Line::from(Span::styled(
+                    tr!("acquire-added"),
+                    Style::default().fg(Color::Green),
+                )));
+            }
+            AcquireNotice::DuplicateRefused => {
+                lines.push(Line::from(""));
+                lines.push(Line::from(Span::styled(
+                    tr!("acquire-duplicate-refused"),
+                    Style::default().fg(Color::Yellow),
+                )));
+            }
+            AcquireNotice::Error(err) => {
+                lines.push(Line::from(""));
+                lines.push(Line::from(Span::styled(
+                    err.clone(),
+                    Style::default().fg(Color::Red),
+                )));
+            }
+            _ => {}
+        }
+    }
+    let detail = Paragraph::new(lines)
+        .block(Block::default().borders(Borders::ALL))
+        .wrap(Wrap { trim: true });
+    frame.render_widget(detail, panes[1]);
+}
+
 fn draw_doctor(app: &App, frame: &mut Frame, area: Rect) {
     let content = if app.doctor.is_healthy() {
         vec![Line::from(Span::styled(
@@ -313,6 +486,10 @@ fn draw_status(app: &App, frame: &mut Frame, area: Rect) {
     };
     let help = if app.searching {
         tr!("status-help-search")
+    } else if app.tab == Tab::Acquire && app.acquire_editing {
+        tr!("status-help-acquire-input")
+    } else if app.tab == Tab::Acquire {
+        tr!("status-help-acquire")
     } else {
         tr!("status-help")
     };

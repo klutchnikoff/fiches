@@ -2,10 +2,13 @@ app-title = fiches
 
 tab-library = Library
 tab-projects = Projects
+tab-acquire = Acquire
 tab-doctor = Doctor
 
-status-help = q: quit  Tab: switch view  j/k: navigate  /: search
+status-help = q: quit  Tab: switch view  j/k: navigate  /: search  a: acquire
 status-help-search = Enter: confirm  Esc: clear search  Backspace: delete
+status-help-acquire-input = Enter: search online  Esc: cancel  Backspace: delete
+status-help-acquire = i: edit query  j/k: navigate  Enter: add selected  Tab: switch view
 status-healthy = Healthy: { $entries } entries, { $projects } projects
 status-issues = { $count ->
     [one] { $count } issue found
@@ -34,3 +37,11 @@ empty-used-in = Not linked to any project.
 label-citekey = Key
 label-search = Search
 empty-search = No matching references.
+label-query = Query
+label-provider = Source
+label-possible-duplicates = Possible duplicates
+acquire-idle = Type a DOI, Cairn ID/URL, or text query and press Enter.
+acquire-loading = Searching Crossref, Cairn, and zbMATH Open...
+acquire-empty = No candidates found.
+acquire-added = Added reference to the library.
+acquire-duplicate-refused = Refused: potential duplicate already exists in the library.
