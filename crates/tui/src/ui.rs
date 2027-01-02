@@ -6,6 +6,7 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs, Wrap};
+use std::path::Path;
 
 pub fn draw(app: &App, frame: &mut Frame) {
     let chunks = Layout::default()
@@ -126,7 +127,14 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
             lines.push(Line::from(format!("  {}", tr!("empty-used-in"))));
         } else {
             for (project, citekey) in usages {
-                lines.push(Line::from(format!("  - {} ({citekey})", project.name)));
+                lines.push(project_path_line(&project.bib_path));
+                lines.push(Line::from(vec![
+                    Span::styled(
+                        format!("    {}: ", tr!("label-citekey")),
+                        Style::default().fg(Color::DarkGray),
+                    ),
+                    Span::raw(citekey.to_string()),
+                ]));
             }
         }
     }
@@ -264,5 +272,38 @@ fn labeled(label: &str, value: &str) -> Line<'static> {
             Style::default().add_modifier(Modifier::BOLD),
         ),
         Span::raw(value.to_string()),
+    ])
+}
+
+/// Format a project `.bib` path with dimmed prefix/filename and highlighted
+/// parent directory name.
+fn project_path_line(path: &Path) -> Line<'static> {
+    let dim = Style::default().fg(Color::DarkGray);
+    let highlight = Style::default()
+        .fg(Color::Cyan)
+        .add_modifier(Modifier::BOLD);
+
+    let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
+        return Line::from(Span::styled(format!("  {}", path.display()), highlight));
+    };
+    let Some(parent) = path.parent() else {
+        return Line::from(Span::styled(format!("  {file_name}"), highlight));
+    };
+    let Some(dir_name) = parent.file_name().and_then(|s| s.to_str()) else {
+        return Line::from(vec![
+            Span::styled("  ", dim),
+            Span::styled(path.display().to_string(), highlight),
+        ]);
+    };
+
+    let prefix = match parent.parent().and_then(|p| p.to_str()) {
+        Some("") | None => String::new(),
+        Some("/") => "/".to_string(),
+        Some(p) => format!("{p}/"),
+    };
+    Line::from(vec![
+        Span::styled(format!("  {prefix}"), dim),
+        Span::styled(dir_name.to_string(), highlight),
+        Span::styled(format!("/{file_name}"), dim),
     ])
 }

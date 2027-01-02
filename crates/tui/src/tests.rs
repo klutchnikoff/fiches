@@ -28,9 +28,9 @@ fn sample_app() -> App {
     let entry = Entry::new(meta);
     let entry_id = entry.id;
 
-    let mut project = ProjectLink::new("Paper", "refs.bib".into());
+    let mut project = ProjectLink::new("Paper", "/tmp/paper/refs.bib".into());
     project.link_entry("wiles1995", entry_id, None).unwrap();
-    let mut thesis = ProjectLink::new("Thesis", "thesis.bib".into());
+    let mut thesis = ProjectLink::new("Thesis", "/tmp/thesis/bib.bib".into());
     thesis.link_entry("Wiles1995a", entry_id, None).unwrap();
 
     let doctor = DoctorReport {
@@ -49,8 +49,10 @@ fn renders_all_tabs_without_bidi_isolates() {
 
     for (tab, expected) in [
         (Tab::Library, "Modular elliptic curves"),
-        (Tab::Library, "Paper (wiles1995)"),
-        (Tab::Library, "Thesis (Wiles1995a)"),
+        (Tab::Library, "/tmp/paper/refs.bib"),
+        (Tab::Library, "Key: wiles1995"),
+        (Tab::Library, "/tmp/thesis/bib.bib"),
+        (Tab::Library, "Key: Wiles1995a"),
         (Tab::Projects, "Paper"),
         (Tab::Doctor, "Healthy: 1 entries, 2 projects"),
     ] {

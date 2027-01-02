@@ -30,3 +30,4 @@ label-status-ok = OK
 label-status-missing = Missing
 label-used-in = Used in
 empty-used-in = Not linked to any project.
+label-citekey = Key
