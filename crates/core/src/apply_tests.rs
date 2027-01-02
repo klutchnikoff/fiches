@@ -43,8 +43,15 @@ fn replace_bib_entries_preserves_comments_and_untouched_entries() {
     let out = replace_bib_entries(sample_bib(), &updates).unwrap();
     assert!(out.starts_with("% Project header comment\n@article{first_key,"));
     assert!(out.contains("title = {{Modular Elliptic Curves}}"));
+    assert!(
+        !out.contains("\n}}"),
+        "extra closing brace produced:\n{out}"
+    );
     assert!(out.contains("% Keep this untouched entry verbatim\n@book{second_key,"));
     assert!(out.contains("title = {The Art of Computer Programming}"));
+    // Repeated replacements must be strictly idempotent.
+    let out2 = replace_bib_entries(&out, &updates).unwrap();
+    assert_eq!(out2, out);
 }
 
 #[test]
