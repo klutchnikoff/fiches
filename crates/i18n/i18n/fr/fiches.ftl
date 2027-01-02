@@ -12,7 +12,7 @@ status-help-acquire = i : éditer la requête  j/k : naviguer  Entrée : ajouter
 status-help-projects = j/k : naviguer  s/Entrée : voir synchro  , : prefs  ? : aide
 status-help-sync = j/k : naviguer  a : appliquer les choix  ? : aide  Échap : retour
 status-help-merge = j/k : champ  ←/g : globale  →/p : projet  Entrée : valider  Échap : annuler
-status-help-pdf-input = Entrée : attacher le PDF  Échap : annuler  Retour : supprimer
+status-help-pdf-input = Tab : compléter  Entrée : attacher le PDF  Échap : annuler  Retour : supprimer
 status-help-overlay = j/k : naviguer  ←/→/Entrée : changer  Échap : fermer
 status-healthy = Sain : { $entries ->
     [0] aucune référence

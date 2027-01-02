@@ -1,5 +1,6 @@
 mod app;
 mod merge;
+mod path_complete;
 mod prefs;
 mod theme;
 mod ui;
@@ -422,6 +423,7 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
         return match code {
             KeyCode::Esc => Some(Action::PdfCancelInput),
             KeyCode::Enter => Some(Action::SubmitAttachPdf),
+            KeyCode::Tab => Some(Action::PdfTabComplete),
             KeyCode::Backspace => Some(Action::PdfBackspace),
             KeyCode::Char(ch) => Some(Action::PdfInput(ch)),
             _ => None,
@@ -532,29 +534,19 @@ fn attach_pdf_from_input(store: &FsStore, app: &mut App) -> Result<(), TuiError>
         app.pdf_editing = false;
         return Ok(());
     };
-    let raw = app
-        .pdf_input
-        .trim()
-        .trim_matches('\'')
-        .trim_matches('"')
-        .replace("\\ ", " ");
-    if raw.is_empty() {
+    let expanded = path_complete::expand_user_path(&app.pdf_input);
+    if expanded.as_os_str().is_empty() {
         app.pdf_editing = false;
+        app.pdf_completions.clear();
         app.pdf_error = None;
         return Ok(());
     }
-    let expanded = if let Some(rest) = raw.strip_prefix("~/")
-        && let Some(home) = home::home_dir()
-    {
-        home.join(rest)
-    } else {
-        PathBuf::from(&raw)
-    };
     match attach_pdf(store, entry_id, &expanded, AttachmentRole::Published) {
         Ok(_) => {
             app.reload(store)?;
             app.pdf_editing = false;
             app.pdf_input.clear();
+            app.pdf_completions.clear();
             app.pdf_error = None;
         }
         Err(err) => {

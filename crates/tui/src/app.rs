@@ -208,6 +208,7 @@ pub enum Action {
     StartAttachPdf,
     PdfInput(char),
     PdfBackspace,
+    PdfTabComplete,
     PdfCancelInput,
     SubmitAttachPdf,
 }
@@ -257,6 +258,7 @@ pub struct App {
     pub language_choice: LanguageChoice,
     pub pdf_editing: bool,
     pub pdf_input: String,
+    pub pdf_completions: Vec<String>,
     pub pdf_error: Option<String>,
     pub should_quit: bool,
 }
@@ -320,6 +322,7 @@ impl App {
             language_choice: current_language_choice(),
             pdf_editing: false,
             pdf_input: String::new(),
+            pdf_completions: Vec::new(),
             pdf_error: None,
             should_quit: false,
         }
@@ -484,18 +487,29 @@ impl App {
                 if self.current_entry().is_some() {
                     self.pdf_editing = true;
                     self.pdf_input.clear();
+                    self.pdf_completions.clear();
                     self.pdf_error = None;
                 }
             }
             Action::PdfInput(ch) => {
                 self.pdf_input.push(ch);
+                self.pdf_completions.clear();
             }
             Action::PdfBackspace => {
                 self.pdf_input.pop();
+                self.pdf_completions.clear();
+            }
+            Action::PdfTabComplete => {
+                let (completed, suggestions) =
+                    crate::path_complete::complete_pdf_path(&self.pdf_input);
+                self.pdf_input = completed;
+                self.pdf_completions = suggestions;
+                self.pdf_error = None;
             }
             Action::PdfCancelInput => {
                 self.pdf_editing = false;
                 self.pdf_input.clear();
+                self.pdf_completions.clear();
                 self.pdf_error = None;
             }
             Action::SubmitAcquire

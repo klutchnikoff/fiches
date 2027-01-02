@@ -12,7 +12,7 @@ status-help-acquire = i: edit query  j/k: navigate  Enter: add selected  ?: help
 status-help-projects = j/k: navigate  s/Enter: inspect sync  ,: prefs  ?: help
 status-help-sync = j/k: navigate  a: apply staged choices  ?: help  Esc: back
 status-help-merge = j/k: field  ←/g: global  →/p: project  Enter: stage merged  Esc: cancel
-status-help-pdf-input = Enter: attach PDF  Esc: cancel  Backspace: delete
+status-help-pdf-input = Tab: complete  Enter: attach PDF  Esc: cancel  Backspace: delete
 status-help-overlay = j/k: navigate  ←/→/Enter: change  Esc: close
 status-healthy = Healthy: { $entries ->
     [one] { $entries } entry

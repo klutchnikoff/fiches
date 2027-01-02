@@ -348,11 +348,13 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
     );
 
     if app.pdf_editing {
+        let extra = app.pdf_completions.len().min(6) as u16;
+        let height = 3 + extra + u16::from(app.pdf_error.is_some());
         let popup = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Percentage(35),
-                Constraint::Length(4),
+                Constraint::Percentage(30),
+                Constraint::Length(height),
                 Constraint::Min(0),
             ])
             .split(frame.area())[1];
@@ -366,6 +368,12 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
             .split(popup)[1];
         frame.render_widget(ratatui::widgets::Clear, popup);
         let mut content = vec![Line::from(format!("{}_", app.pdf_input))];
+        for suggestion in app.pdf_completions.iter().take(6) {
+            content.push(Line::from(Span::styled(
+                format!("  {suggestion}"),
+                Style::default().fg(theme.muted),
+            )));
+        }
         if let Some(err) = &app.pdf_error {
             content.push(Line::from(Span::styled(
                 err.clone(),
