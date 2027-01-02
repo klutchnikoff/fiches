@@ -157,3 +157,50 @@ fn acquire_tab_renders_results_and_duplicate_warnings() {
     assert!(screen.contains("[Crossref] Modular elliptic curves"));
     assert!(screen.contains("Exact duplicate: Modular elliptic curves (1995) [DOI]"));
 }
+
+#[test]
+fn sync_view_renders_field_level_conflicts() {
+    use crate::app::{SyncNotice, SyncView};
+    use fiches_core::{FieldConflict, SyncAction, SyncItem, SyncPlan, SyncSummary};
+    use serde_json::json;
+
+    let mut app = sample_app();
+    let project = app.projects[0].clone();
+    let entry_id = app.entries[0].id;
+    app.tab = Tab::Projects;
+    app.sync_view = Some(SyncView {
+        project_id: project.id,
+        project_name: project.name,
+        bib_source: String::new(),
+        plan: SyncPlan {
+            items: vec![SyncItem {
+                citekey: "wiles1995".into(),
+                action: SyncAction::Conflict {
+                    entry_id,
+                    conflicts: vec![FieldConflict {
+                        field: "page_range".into(),
+                        base: json!("443-551"),
+                        library: json!("443-552"),
+                        project: json!("444-551"),
+                    }],
+                },
+            }],
+            summary: SyncSummary {
+                conflicts: 1,
+                ..SyncSummary::default()
+            },
+        },
+        selected: 0,
+        notice: SyncNotice::None,
+    });
+
+    let backend = TestBackend::new(110, 24);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    let screen = buffer_text(&terminal);
+    assert!(screen.contains("Conflict"));
+    assert!(screen.contains("page_range"));
+    assert!(screen.contains("443-551"));
+    assert!(screen.contains("443-552"));
+    assert!(screen.contains("444-551"));
+}

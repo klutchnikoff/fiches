@@ -5,7 +5,7 @@ mod ui;
 #[cfg(test)]
 mod tests;
 
-use app::{AcquireNotice, AcquiredCandidate, Action, App, Tab};
+use app::{AcquireNotice, AcquiredCandidate, Action, App, SyncNotice, SyncView, Tab};
 use bibsource::{Client as SourceClient, ClientConfig, Provider, Search};
 use clap::Parser;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -13,9 +13,10 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use fiches_core::{Entry, FsStore, LibraryStore, find_matches};
+use fiches_core::{Entry, FsStore, LibraryStore, apply_sync, find_matches, parse_bib, plan_sync};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -144,6 +145,51 @@ fn event_loop(
                         app.acquire_editing = true;
                     }
                 }
+                Action::InspectProjectSync => {
+                    if let Some(project) = app.current_project().cloned() {
+                        match load_sync_view(store, &project) {
+                            Ok(view) => app.sync_view = Some(view),
+                            Err(err) => {
+                                let empty_plan = fiches_core::SyncPlan {
+                                    items: Vec::new(),
+                                    summary: fiches_core::SyncSummary::default(),
+                                };
+                                app.sync_view = Some(SyncView {
+                                    project_id: project.id,
+                                    project_name: project.name,
+                                    bib_source: String::new(),
+                                    plan: empty_plan,
+                                    selected: 0,
+                                    notice: SyncNotice::Error(err),
+                                });
+                            }
+                        }
+                    }
+                }
+                Action::ApplySync => {
+                    if let Some(view) = app.sync_view.take() {
+                        if view.plan.has_conflicts() {
+                            let mut view = view;
+                            view.notice = SyncNotice::ConflictRefused;
+                            app.sync_view = Some(view);
+                        } else if let Ok(mut project) = store.load_project(view.project_id) {
+                            match apply_sync(store, &mut project, &view.bib_source, &view.plan) {
+                                Ok(_) => {
+                                    app.reload(store)?;
+                                    if let Ok(mut refreshed) = load_sync_view(store, &project) {
+                                        refreshed.notice = SyncNotice::Applied;
+                                        app.sync_view = Some(refreshed);
+                                    }
+                                }
+                                Err(err) => {
+                                    let mut view = view;
+                                    view.notice = SyncNotice::Error(err.to_string());
+                                    app.sync_view = Some(view);
+                                }
+                            }
+                        }
+                    }
+                }
                 other => app.update(other),
             }
         }
@@ -195,6 +241,24 @@ fn spawn_fetch(query: String, mailto: Option<String>, tx: mpsc::Sender<FetchMess
     });
 }
 
+fn load_sync_view(
+    store: &FsStore,
+    project: &fiches_core::ProjectLink,
+) -> std::result::Result<SyncView, String> {
+    let source = fs::read_to_string(&project.bib_path).map_err(|e| e.to_string())?;
+    let bib_records = parse_bib(&source).map_err(|e| e.to_string())?;
+    let entries = store.list_entries().map_err(|e| e.to_string())?;
+    let plan = plan_sync(project, &entries, &bib_records);
+    Ok(SyncView {
+        project_id: project.id,
+        project_name: project.name.clone(),
+        bib_source: source,
+        plan,
+        selected: 0,
+        notice: SyncNotice::None,
+    })
+}
+
 fn map_key(code: KeyCode, app: &App) -> Option<Action> {
     if app.searching {
         return match code {
@@ -225,6 +289,31 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
                 Some(Action::FocusAcquireInput)
             }
             KeyCode::Enter => Some(Action::AddSelectedCandidate),
+            _ => None,
+        };
+    }
+    if app.tab == Tab::Projects && app.sync_view.is_some() {
+        return match code {
+            KeyCode::Esc => Some(Action::CloseSync),
+            KeyCode::Char('q') => Some(Action::Quit),
+            KeyCode::Tab => Some(Action::NextTab),
+            KeyCode::BackTab => Some(Action::PrevTab),
+            KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
+            KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp),
+            KeyCode::Char('a') => Some(Action::ApplySync),
+            _ => None,
+        };
+    }
+    if app.tab == Tab::Projects {
+        return match code {
+            KeyCode::Char('q') | KeyCode::Esc => Some(Action::Quit),
+            KeyCode::Tab => Some(Action::NextTab),
+            KeyCode::BackTab => Some(Action::PrevTab),
+            KeyCode::Char('j') | KeyCode::Down => Some(Action::MoveDown),
+            KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp),
+            KeyCode::Char('s') | KeyCode::Enter => Some(Action::InspectProjectSync),
+            KeyCode::Char('/') => Some(Action::StartSearch),
+            KeyCode::Char('a') => Some(Action::OpenAcquire),
             _ => None,
         };
     }
