@@ -20,8 +20,8 @@ use crossterm::terminal::{
 };
 use fiches_acquire::to_core_metadata;
 use fiches_core::{
-    Entry, EntryResolution, FsStore, LibraryStore, SyncAction, apply_decisions, create_note,
-    find_matches, parse_bib, plan_sync, resolve_asset_path,
+    AttachmentRole, Entry, EntryResolution, FsStore, LibraryStore, SyncAction, apply_decisions,
+    attach_pdf, create_note, find_matches, parse_bib, plan_sync, resolve_asset_path,
 };
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -211,6 +211,9 @@ fn event_loop(
                 }
                 Action::OpenNote => {
                     open_or_create_note(terminal, store, app)?;
+                }
+                Action::SubmitAttachPdf => {
+                    attach_pdf_from_input(store, app)?;
                 }
                 Action::OverlayNextValue | Action::OverlayPrevValue => {
                     app.update(action);
@@ -415,6 +418,15 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             _ => None,
         };
     }
+    if app.pdf_editing {
+        return match code {
+            KeyCode::Esc => Some(Action::PdfCancelInput),
+            KeyCode::Enter => Some(Action::SubmitAttachPdf),
+            KeyCode::Backspace => Some(Action::PdfBackspace),
+            KeyCode::Char(ch) => Some(Action::PdfInput(ch)),
+            _ => None,
+        };
+    }
     if app.searching {
         return match code {
             KeyCode::Esc => Some(Action::ClearSearch),
@@ -508,10 +520,48 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
         KeyCode::Char('k') | KeyCode::Up => Some(Action::MoveUp),
         KeyCode::Char('/') => Some(Action::StartSearch),
         KeyCode::Char('a') => Some(Action::OpenAcquire),
-        KeyCode::Char('o') if app.tab == Tab::Library => Some(Action::OpenPdf),
+        KeyCode::Char('o') if app.tab == Tab::Library => Some(Action::StartAttachPdf),
+        KeyCode::Char('O') if app.tab == Tab::Library => Some(Action::OpenPdf),
         KeyCode::Char('n') if app.tab == Tab::Library => Some(Action::OpenNote),
         _ => None,
     }
+}
+
+fn attach_pdf_from_input(store: &FsStore, app: &mut App) -> Result<(), TuiError> {
+    let Some(entry_id) = app.current_entry().map(|e| e.id) else {
+        app.pdf_editing = false;
+        return Ok(());
+    };
+    let raw = app
+        .pdf_input
+        .trim()
+        .trim_matches('\'')
+        .trim_matches('"')
+        .replace("\\ ", " ");
+    if raw.is_empty() {
+        app.pdf_editing = false;
+        app.pdf_error = None;
+        return Ok(());
+    }
+    let expanded = if let Some(rest) = raw.strip_prefix("~/")
+        && let Some(home) = home::home_dir()
+    {
+        home.join(rest)
+    } else {
+        PathBuf::from(&raw)
+    };
+    match attach_pdf(store, entry_id, &expanded, AttachmentRole::Published) {
+        Ok(_) => {
+            app.reload(store)?;
+            app.pdf_editing = false;
+            app.pdf_input.clear();
+            app.pdf_error = None;
+        }
+        Err(err) => {
+            app.pdf_error = Some(err.to_string());
+        }
+    }
+    Ok(())
 }
 
 fn open_external(path: &std::path::Path) -> io::Result<()> {

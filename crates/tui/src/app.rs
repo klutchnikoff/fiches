@@ -205,6 +205,11 @@ pub enum Action {
     OverlayPrevValue,
     OpenPdf,
     OpenNote,
+    StartAttachPdf,
+    PdfInput(char),
+    PdfBackspace,
+    PdfCancelInput,
+    SubmitAttachPdf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -250,6 +255,9 @@ pub struct App {
     pub prefs_selected: usize,
     pub theme_id: ThemeId,
     pub language_choice: LanguageChoice,
+    pub pdf_editing: bool,
+    pub pdf_input: String,
+    pub pdf_error: Option<String>,
     pub should_quit: bool,
 }
 
@@ -310,6 +318,9 @@ impl App {
             prefs_selected: 0,
             theme_id: ThemeId::default(),
             language_choice: current_language_choice(),
+            pdf_editing: false,
+            pdf_input: String::new(),
+            pdf_error: None,
             should_quit: false,
         }
     }
@@ -469,13 +480,32 @@ impl App {
             }
             Action::OverlayNextValue => self.cycle_preference(true),
             Action::OverlayPrevValue => self.cycle_preference(false),
+            Action::StartAttachPdf => {
+                if self.current_entry().is_some() {
+                    self.pdf_editing = true;
+                    self.pdf_input.clear();
+                    self.pdf_error = None;
+                }
+            }
+            Action::PdfInput(ch) => {
+                self.pdf_input.push(ch);
+            }
+            Action::PdfBackspace => {
+                self.pdf_input.pop();
+            }
+            Action::PdfCancelInput => {
+                self.pdf_editing = false;
+                self.pdf_input.clear();
+                self.pdf_error = None;
+            }
             Action::SubmitAcquire
             | Action::AddSelectedCandidate
             | Action::InspectProjectSync
             | Action::ApplySync
             | Action::OpenFieldMerge
             | Action::OpenPdf
-            | Action::OpenNote => {
+            | Action::OpenNote
+            | Action::SubmitAttachPdf => {
                 // Handled by the event loop with side effects (background fetch / store write / external app).
             }
         }

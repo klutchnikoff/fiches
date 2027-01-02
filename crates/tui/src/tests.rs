@@ -44,7 +44,7 @@ fn sample_app() -> App {
 #[test]
 fn renders_all_tabs_without_bidi_isolates() {
     let mut app = sample_app();
-    let backend = TestBackend::new(110, 24);
+    let backend = TestBackend::new(110, 28);
     let mut terminal = Terminal::new(backend).unwrap();
 
     for (tab, expected) in [
@@ -109,7 +109,7 @@ fn live_search_filters_by_title_author_and_local_citekey() {
         Some("The Art of Computer Programming")
     );
 
-    let backend = TestBackend::new(110, 24);
+    let backend = TestBackend::new(110, 28);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
     let screen = buffer_text(&terminal);
@@ -150,7 +150,7 @@ fn acquire_tab_renders_results_and_duplicate_warnings() {
     );
     app.update(Action::AcquireCancelInput);
 
-    let backend = TestBackend::new(110, 24);
+    let backend = TestBackend::new(110, 28);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
     let screen = buffer_text(&terminal);
@@ -193,7 +193,7 @@ fn sync_view_renders_field_level_conflicts_and_staging() {
         plan,
     ));
 
-    let backend = TestBackend::new(110, 24);
+    let backend = TestBackend::new(110, 28);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
     let screen = buffer_text(&terminal);
@@ -263,7 +263,7 @@ fn projects_tab_surfaces_conflicts_and_pending_changes() {
     );
     app.tab = Tab::Projects;
 
-    let backend = TestBackend::new(110, 24);
+    let backend = TestBackend::new(110, 28);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
     let screen = buffer_text(&terminal);
