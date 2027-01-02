@@ -50,6 +50,28 @@ fn bibtex_round_trip_preserves_local_citekey_and_core_fields() {
 }
 
 #[test]
+fn bibtex_parser_collapses_wrapping_and_repeated_whitespace() {
+    let raw = "@article{k,\n  title = {Adaptive  estimation\n           with PDE   penalization},\n  journal = {Ann.   Math.},\n  publisher = {Springer,\n               Berlin},\n  year = {2020}\n}\n";
+    let parsed = parse_bib(raw).unwrap();
+    let m = &parsed[0].metadata;
+    assert_eq!(
+        m.title.as_deref(),
+        Some("Adaptive estimation with PDE penalization")
+    );
+    assert_eq!(
+        m.container.as_ref().and_then(|c| c.title.as_deref()),
+        Some("Ann. Math.")
+    );
+    assert_eq!(
+        m.container
+            .as_ref()
+            .and_then(|c| c.publisher.as_ref())
+            .map(|p| p.name.as_str()),
+        Some("Springer, Berlin")
+    );
+}
+
+#[test]
 fn three_way_sync_handles_unchanged_pull_push_and_disjoint_merge() {
     let base = base_article();
 
