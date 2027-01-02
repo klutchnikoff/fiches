@@ -1,3 +1,8 @@
+//! Shared conversion adapter between `bibsource` and `fiches-core`.
+//!
+//! Keeps `fiches-core` free of online acquisition and async runtime dependencies
+//! while avoiding duplicated conversion logic across CLI, TUI, and MCP adapters.
+
 use fiches_core::{Container, EntryType, Identifiers, Metadata, PartialDate, Person, Publisher};
 
 /// Convert typed metadata acquired by `bibsource` into the canonical
