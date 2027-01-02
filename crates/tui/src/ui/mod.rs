@@ -368,10 +368,30 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
             .split(popup)[1];
         frame.render_widget(ratatui::widgets::Clear, popup);
         let mut content = vec![acquire::query_with_cursor(&app.pdf_input, app.pdf_cursor)];
-        for suggestion in app.pdf_completions.iter().take(6) {
+        let visible_start = app
+            .pdf_selected
+            .map(|sel| sel.saturating_sub(5))
+            .unwrap_or(0);
+        for (offset, suggestion) in app
+            .pdf_completions
+            .iter()
+            .enumerate()
+            .skip(visible_start)
+            .take(6)
+        {
+            let selected = app.pdf_selected == Some(offset);
+            let style = if selected {
+                Style::default()
+                    .bg(theme.selection_bg)
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.muted)
+            };
+            let prefix = if selected { "> " } else { "  " };
             content.push(Line::from(Span::styled(
-                format!("  {suggestion}"),
-                Style::default().fg(theme.muted),
+                format!("{prefix}{suggestion}"),
+                style,
             )));
         }
         if let Some(err) = &app.pdf_error {

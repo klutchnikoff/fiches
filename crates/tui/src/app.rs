@@ -214,6 +214,8 @@ pub enum Action {
     PdfCursorHome,
     PdfCursorEnd,
     PdfTabComplete,
+    PdfSelectNext,
+    PdfSelectPrev,
     PdfCancelInput,
     SubmitAttachPdf,
 }
@@ -265,6 +267,7 @@ pub struct App {
     pub pdf_input: String,
     pub pdf_cursor: usize,
     pub pdf_completions: Vec<String>,
+    pub pdf_selected: Option<usize>,
     pub pdf_error: Option<String>,
     pub should_quit: bool,
 }
@@ -330,6 +333,7 @@ impl App {
             pdf_input: String::new(),
             pdf_cursor: 0,
             pdf_completions: Vec::new(),
+            pdf_selected: None,
             pdf_error: None,
             should_quit: false,
         }
@@ -496,6 +500,7 @@ impl App {
                     self.pdf_input.clear();
                     self.pdf_cursor = 0;
                     self.pdf_completions.clear();
+                    self.pdf_selected = None;
                     self.pdf_error = None;
                 }
             }
@@ -504,6 +509,7 @@ impl App {
                 self.pdf_input.insert(byte_idx, ch);
                 self.pdf_cursor += 1;
                 self.pdf_completions.clear();
+                self.pdf_selected = None;
             }
             Action::PdfBackspace => {
                 if self.pdf_cursor > 0 {
@@ -511,6 +517,7 @@ impl App {
                     let byte_idx = char_to_byte_index(&self.pdf_input, self.pdf_cursor);
                     self.pdf_input.remove(byte_idx);
                     self.pdf_completions.clear();
+                    self.pdf_selected = None;
                 }
             }
             Action::PdfDelete => {
@@ -519,6 +526,7 @@ impl App {
                     let byte_idx = char_to_byte_index(&self.pdf_input, self.pdf_cursor);
                     self.pdf_input.remove(byte_idx);
                     self.pdf_completions.clear();
+                    self.pdf_selected = None;
                 }
             }
             Action::PdfCursorLeft => {
@@ -534,12 +542,43 @@ impl App {
             Action::PdfCursorEnd => {
                 self.pdf_cursor = self.pdf_input.chars().count();
             }
+            Action::PdfSelectNext => {
+                if !self.pdf_completions.is_empty() {
+                    self.pdf_selected = Some(match self.pdf_selected {
+                        None => 0,
+                        Some(i) => (i + 1).min(self.pdf_completions.len() - 1),
+                    });
+                }
+            }
+            Action::PdfSelectPrev => {
+                if !self.pdf_completions.is_empty() {
+                    self.pdf_selected = match self.pdf_selected {
+                        Some(0) | None => None,
+                        Some(i) => Some(i - 1),
+                    };
+                }
+            }
             Action::PdfTabComplete => {
-                let (completed, suggestions) =
-                    crate::path_complete::complete_pdf_path(&self.pdf_input);
-                self.pdf_input = completed;
-                self.pdf_cursor = self.pdf_input.chars().count();
-                self.pdf_completions = suggestions;
+                if let Some(idx) = self.pdf_selected
+                    && let Some(chosen) = self.pdf_completions.get(idx).cloned()
+                {
+                    let dir = match self.pdf_input.rsplit_once('/') {
+                        Some(("", _)) => "/".to_string(),
+                        Some((parent, _)) => format!("{parent}/"),
+                        None => String::new(),
+                    };
+                    self.pdf_input = format!("{dir}{chosen}");
+                    self.pdf_cursor = self.pdf_input.chars().count();
+                    self.pdf_completions.clear();
+                    self.pdf_selected = None;
+                } else {
+                    let (completed, suggestions) =
+                        crate::path_complete::complete_pdf_path(&self.pdf_input);
+                    self.pdf_input = completed;
+                    self.pdf_cursor = self.pdf_input.chars().count();
+                    self.pdf_completions = suggestions;
+                    self.pdf_selected = None;
+                }
                 self.pdf_error = None;
             }
             Action::PdfCancelInput => {
@@ -547,6 +586,7 @@ impl App {
                 self.pdf_input.clear();
                 self.pdf_cursor = 0;
                 self.pdf_completions.clear();
+                self.pdf_selected = None;
                 self.pdf_error = None;
             }
             Action::SubmitAcquire

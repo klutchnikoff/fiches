@@ -214,7 +214,17 @@ fn event_loop(
                     open_or_create_note(terminal, store, app)?;
                 }
                 Action::SubmitAttachPdf => {
-                    attach_pdf_from_input(store, app)?;
+                    if let Some(idx) = app.pdf_selected
+                        && let Some(chosen) = app.pdf_completions.get(idx).cloned()
+                    {
+                        let is_dir = chosen.ends_with('/');
+                        app.update(Action::PdfTabComplete);
+                        if !is_dir {
+                            attach_pdf_from_input(store, app)?;
+                        }
+                    } else {
+                        attach_pdf_from_input(store, app)?;
+                    }
                 }
                 Action::OverlayNextValue | Action::OverlayPrevValue => {
                     app.update(action);
@@ -424,6 +434,8 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             KeyCode::Esc => Some(Action::PdfCancelInput),
             KeyCode::Enter => Some(Action::SubmitAttachPdf),
             KeyCode::Tab => Some(Action::PdfTabComplete),
+            KeyCode::Down => Some(Action::PdfSelectNext),
+            KeyCode::Up => Some(Action::PdfSelectPrev),
             KeyCode::Backspace => Some(Action::PdfBackspace),
             KeyCode::Delete => Some(Action::PdfDelete),
             KeyCode::Left => Some(Action::PdfCursorLeft),
