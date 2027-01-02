@@ -25,6 +25,9 @@ pub enum CoreError {
     #[error("bibtex parse error: {0}")]
     BibParse(String),
 
+    #[error("cannot apply sync plan with {0} unresolved conflict(s)")]
+    SyncConflicts(usize),
+
     #[error("io error at {path}: {source}")]
     Io {
         path: PathBuf,

@@ -1,0 +1,122 @@
+use crate::bib::replace_bib_entries;
+use crate::error::{CoreError, Result};
+use crate::model::{BaseSnapshot, Metadata, ProjectLink};
+use crate::store::LibraryStore;
+use crate::sync::{SyncAction, SyncPlan};
+use atomic_write_file::AtomicWriteFile;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::Path;
+
+/// Summary of mutations actually written by [`apply_sync`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApplyResult {
+    pub library_updated: usize,
+    pub project_updated: usize,
+    pub bases_updated: usize,
+    pub bib_rewritten: bool,
+}
+
+/// Atomically apply a conflict-free [`SyncPlan`] to the library store, the
+/// project's `.bib` file (preserving untouched entries and comments), and the
+/// project's `BaseSnapshot` map.
+///
+/// Refuses to write anything if the plan contains unresolved conflicts.
+pub fn apply_sync(
+    store: &dyn LibraryStore,
+    project: &mut ProjectLink,
+    bib_source: &str,
+    plan: &SyncPlan,
+) -> Result<ApplyResult> {
+    if plan.has_conflicts() {
+        return Err(CoreError::SyncConflicts(plan.summary.conflicts));
+    }
+
+    let mut bib_updates: BTreeMap<String, Metadata> = BTreeMap::new();
+    let mut library_updates: Vec<(crate::id::EntryId, Metadata)> = Vec::new();
+    let mut base_updates: Vec<(String, crate::id::EntryId, Metadata)> = Vec::new();
+
+    for item in &plan.items {
+        match &item.action {
+            SyncAction::Unchanged { .. }
+            | SyncAction::NewInProject { .. }
+            | SyncAction::MissingFromProject { .. }
+            | SyncAction::MissingFromLibrary { .. } => {}
+            SyncAction::Conflict { .. } => {
+                return Err(CoreError::SyncConflicts(plan.summary.conflicts));
+            }
+            SyncAction::PullFromProject { entry_id, metadata } => {
+                library_updates.push((*entry_id, metadata.clone()));
+                base_updates.push((item.citekey.clone(), *entry_id, metadata.clone()));
+            }
+            SyncAction::PushToProject { entry_id, metadata } => {
+                bib_updates.insert(item.citekey.clone(), metadata.clone());
+                base_updates.push((item.citekey.clone(), *entry_id, metadata.clone()));
+            }
+            SyncAction::Merged {
+                entry_id,
+                merged,
+                update_library,
+                update_project,
+            } => {
+                if *update_library {
+                    library_updates.push((*entry_id, merged.clone()));
+                }
+                if *update_project {
+                    bib_updates.insert(item.citekey.clone(), merged.clone());
+                }
+                base_updates.push((item.citekey.clone(), *entry_id, merged.clone()));
+            }
+        }
+    }
+
+    let mut result = ApplyResult {
+        library_updated: library_updates.len(),
+        project_updated: bib_updates.len(),
+        bases_updated: base_updates.len(),
+        bib_rewritten: false,
+    };
+
+    // Update the project `.bib` file atomically first if any entries changed.
+    if !bib_updates.is_empty() {
+        let updated_bib = replace_bib_entries(bib_source, &bib_updates)?;
+        write_text_atomic(&project.bib_path, &updated_bib)?;
+        result.bib_rewritten = true;
+    }
+
+    // Update changed library entries atomically.
+    for (entry_id, metadata) in library_updates {
+        let mut entry = store.load_entry(entry_id)?;
+        entry.metadata = metadata;
+        store.save_entry(&entry)?;
+    }
+
+    // Advance base snapshots for all reconciled entries and persist the project link.
+    if !base_updates.is_empty() {
+        for (citekey, entry_id, metadata) in base_updates {
+            project.link_entry(citekey, entry_id, Some(BaseSnapshot { metadata }))?;
+        }
+        store.save_project(project)?;
+    }
+
+    Ok(result)
+}
+
+fn write_text_atomic(path: &Path, content: &str) -> Result<()> {
+    let mut file = AtomicWriteFile::options()
+        .open(path)
+        .map_err(|source| CoreError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    file.write_all(content.as_bytes())
+        .map_err(|source| CoreError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    file.commit().map_err(|source| CoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    })
+}

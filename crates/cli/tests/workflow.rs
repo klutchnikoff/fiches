@@ -61,6 +61,28 @@ fn cli_links_syncs_detects_move_and_relinks_project() {
     let plan: serde_json::Value = serde_json::from_slice(&sync_out.stdout).unwrap();
     assert_eq!(plan["summary"]["pull_from_project"], 1);
 
+    // Apply the sync plan and verify a follow-up sync reports everything unchanged.
+    let apply_out = fiches_bin()
+        .args(["--library"])
+        .arg(&library)
+        .args(["sync", "--project", "Paper", "--apply", "--json"])
+        .output()
+        .unwrap();
+    assert!(apply_out.status.success());
+    let applied: serde_json::Value = serde_json::from_slice(&apply_out.stdout).unwrap();
+    assert_eq!(applied["applied"]["library_updated"], 1);
+    assert_eq!(applied["applied"]["bases_updated"], 1);
+
+    let re_sync = fiches_bin()
+        .args(["--library"])
+        .arg(&library)
+        .args(["sync", "--project", "Paper", "--json"])
+        .output()
+        .unwrap();
+    assert!(re_sync.status.success());
+    let re_plan: serde_json::Value = serde_json::from_slice(&re_sync.stdout).unwrap();
+    assert_eq!(re_plan["summary"]["unchanged"], 1);
+
     // Move the project `.bib`: doctor reports an issue (exit code 1).
     let moved_bib = dir.path().join("archive/paper/refs.bib");
     fs::create_dir_all(moved_bib.parent().unwrap()).unwrap();

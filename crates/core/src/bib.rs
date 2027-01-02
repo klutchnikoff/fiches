@@ -2,14 +2,44 @@ use crate::error::{CoreError, Result};
 use crate::model::{Container, EntryType, Identifiers, Metadata, PartialDate, Person, Publisher};
 use biblatex::{
     Bibliography, ChunksExt, DateValue, Entry as BibEntry, EntryType as BibEntryType,
-    PermissiveType,
+    PermissiveType, RawBibliography,
 };
+use std::collections::BTreeMap;
 
 /// A single entry read from or formatted for a project `.bib` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BibRecord {
     pub citekey: String,
     pub metadata: Metadata,
+}
+
+/// Replace only the specified entries in `source`, preserving exact local
+/// `citekey`s, comments, whitespace, and untouched entries.
+pub fn replace_bib_entries(source: &str, updates: &BTreeMap<String, Metadata>) -> Result<String> {
+    if updates.is_empty() {
+        return Ok(source.to_string());
+    }
+    let raw = RawBibliography::parse(source).map_err(|e| CoreError::BibParse(e.to_string()))?;
+    let mut replacements: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    for entry in raw.entries {
+        if let Some(metadata) = updates.get(entry.v.key.v) {
+            let formatted = format_bib_entry(entry.v.key.v, metadata);
+            let trimmed = formatted.trim_end_matches('\n').to_string();
+            replacements.push((entry.span, trimmed));
+        }
+    }
+    // Apply replacements from end to start so earlier byte offsets stay valid.
+    replacements.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+    let mut out = source.to_string();
+    for (span, replacement) in replacements {
+        if span.end <= out.len()
+            && out.is_char_boundary(span.start)
+            && out.is_char_boundary(span.end)
+        {
+            out.replace_range(span, &replacement);
+        }
+    }
+    Ok(out)
 }
 
 /// Parse a `.bib` file into normalized [`BibRecord`]s while preserving exact

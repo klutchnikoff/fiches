@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use fiches_core::{
     BaseSnapshot, DoctorReport, Entry, FsStore, LibraryStore, ProjectId, ProjectLink, SyncAction,
-    SyncPlan, parse_bib, plan_sync, run_doctor,
+    SyncPlan, apply_sync, parse_bib, plan_sync, run_doctor,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -70,11 +70,14 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Compute a three-way sync plan (dry-run, read-only) for a linked project.
+    /// Compute (and optionally apply) a three-way sync plan for a linked project.
     Sync {
         /// Project ID or unique name.
         #[arg(long)]
         project: String,
+        /// Apply the sync plan atomically (refused if any conflict exists).
+        #[arg(long)]
+        apply: bool,
         /// Output the sync plan as JSON.
         #[arg(long)]
         json: bool,
@@ -119,7 +122,11 @@ fn run(cli: Cli) -> Result<ExitCode, CliError> {
             project,
         } => run_relink(&store, new_bib_path, &project),
         Command::Projects { json } => run_projects(&store, json),
-        Command::Sync { project, json } => run_sync(&store, &project, json),
+        Command::Sync {
+            project,
+            apply,
+            json,
+        } => run_sync(&store, &project, apply, json),
         Command::Doctor { json } => run_doctor_cmd(&store, json),
     }
 }
@@ -201,18 +208,44 @@ fn run_projects(store: &FsStore, json: bool) -> Result<ExitCode, CliError> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_sync(store: &FsStore, project_ref: &str, json: bool) -> Result<ExitCode, CliError> {
+fn run_sync(
+    store: &FsStore,
+    project_ref: &str,
+    apply: bool,
+    json: bool,
+) -> Result<ExitCode, CliError> {
     let id = resolve_project_id(store, project_ref)?;
-    let project = store.load_project(id)?;
+    let mut project = store.load_project(id)?;
     let source = read_text(&project.bib_path)?;
     let bib_records = parse_bib(&source)?;
     let entries = store.list_entries()?;
     let plan = plan_sync(&project, &entries, &bib_records);
 
+    if apply && !plan.has_conflicts() {
+        let applied = apply_sync(store, &mut project, &source, &plan)?;
+        if json {
+            let payload = serde_json::json!({
+                "plan": plan,
+                "applied": applied,
+            });
+            println!("{}", serde_json::to_string_pretty(&payload)?);
+        } else {
+            print_sync_plan(&plan, true);
+            println!(
+                "applied: {} library updated, {} project updated, {} base snapshot(s) updated",
+                applied.library_updated, applied.project_updated, applied.bases_updated
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
     if json {
         println!("{}", serde_json::to_string_pretty(&plan)?);
     } else {
-        print_sync_plan(&plan);
+        print_sync_plan(&plan, false);
+        if apply && plan.has_conflicts() {
+            eprintln!("refusing to apply sync plan due to unresolved conflicts");
+        }
     }
 
     if plan.has_conflicts() {
@@ -263,10 +296,11 @@ fn infer_project_name(bib_path: &Path) -> String {
         .to_string()
 }
 
-fn print_sync_plan(plan: &SyncPlan) {
+fn print_sync_plan(plan: &SyncPlan, applied: bool) {
     let s = &plan.summary;
+    let mode = if applied { "apply" } else { "dry-run" };
     println!(
-        "sync plan (dry-run): {} unchanged, {} merged, {} pull, {} push, {} conflicts, {} new, {} missing-from-project, {} missing-from-library",
+        "sync plan ({mode}): {} unchanged, {} merged, {} pull, {} push, {} conflicts, {} new, {} missing-from-project, {} missing-from-library",
         s.unchanged,
         s.merged,
         s.pull_from_project,
