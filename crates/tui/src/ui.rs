@@ -9,22 +9,54 @@ use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tab
 use std::path::Path;
 
 pub fn draw(app: &App, frame: &mut Frame) {
+    let show_search = app.searching || !app.search_query.is_empty();
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Min(0),
-            Constraint::Length(2),
-        ])
+        .constraints(if show_search {
+            vec![
+                Constraint::Length(3),
+                Constraint::Length(3),
+                Constraint::Min(0),
+                Constraint::Length(2),
+            ]
+        } else {
+            vec![
+                Constraint::Length(3),
+                Constraint::Min(0),
+                Constraint::Length(2),
+            ]
+        })
         .split(frame.area());
 
     draw_tabs(app, frame, chunks[0]);
+    let (body, status) = if show_search {
+        draw_search_bar(app, frame, chunks[1]);
+        (chunks[2], chunks[3])
+    } else {
+        (chunks[1], chunks[2])
+    };
     match app.tab {
-        Tab::Library => draw_library(app, frame, chunks[1]),
-        Tab::Projects => draw_projects(app, frame, chunks[1]),
-        Tab::Doctor => draw_doctor(app, frame, chunks[1]),
+        Tab::Library => draw_library(app, frame, body),
+        Tab::Projects => draw_projects(app, frame, body),
+        Tab::Doctor => draw_doctor(app, frame, body),
     }
-    draw_status(app, frame, chunks[2]);
+    draw_status(app, frame, status);
+}
+
+fn draw_search_bar(app: &App, frame: &mut Frame, area: Rect) {
+    let cursor = if app.searching { "_" } else { "" };
+    let border_style = if app.searching {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default()
+    };
+    let widget = Paragraph::new(format!("/{}{cursor}", app.search_query)).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(border_style)
+            .title(tr!("label-search")),
+    );
+    frame.render_widget(widget, area);
 }
 
 fn draw_tabs(app: &App, frame: &mut Frame, area: Rect) {
@@ -50,9 +82,26 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
         .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
         .split(area);
 
-    if app.entries.is_empty() {
-        let empty = Paragraph::new(tr!("empty-library"))
-            .block(Block::default().borders(Borders::ALL))
+    let filtered = app.filtered_entries();
+    let list_title = if app.search_query.trim().is_empty() {
+        tr!("tab-library")
+    } else {
+        format!(
+            "{} ({}/{})",
+            tr!("tab-library"),
+            filtered.len(),
+            app.entries.len()
+        )
+    };
+
+    if filtered.is_empty() {
+        let message = if app.entries.is_empty() {
+            tr!("empty-library")
+        } else {
+            tr!("empty-search")
+        };
+        let empty = Paragraph::new(message)
+            .block(Block::default().borders(Borders::ALL).title(list_title))
             .wrap(Wrap { trim: true });
         frame.render_widget(empty, panes[0]);
         let detail = Paragraph::new(tr!("empty-selection"))
@@ -62,8 +111,7 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
         return;
     }
 
-    let items: Vec<ListItem> = app
-        .entries
+    let items: Vec<ListItem> = filtered
         .iter()
         .map(|entry| {
             let title = entry.metadata.title.as_deref().unwrap_or("(untitled)");
@@ -76,11 +124,7 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
         })
         .collect();
     let list = List::new(items)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(tr!("tab-library")),
-        )
+        .block(Block::default().borders(Borders::ALL).title(list_title))
         .highlight_style(
             Style::default()
                 .bg(Color::DarkGray)
@@ -261,7 +305,12 @@ fn draw_status(app: &App, frame: &mut Frame, area: Rect) {
     } else {
         tr!("status-issues", count = app.doctor.issues.len())
     };
-    let lines = vec![Line::from(summary), Line::from(tr!("status-help"))];
+    let help = if app.searching {
+        tr!("status-help-search")
+    } else {
+        tr!("status-help")
+    };
+    let lines = vec![Line::from(summary), Line::from(help)];
     frame.render_widget(Paragraph::new(lines), area);
 }
 
