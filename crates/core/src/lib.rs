@@ -13,7 +13,9 @@ pub mod model;
 pub mod store;
 pub mod sync;
 
-pub use apply::{ApplyResult, ResolutionStrategy, apply_sync, resolve_entry};
+pub use apply::{
+    ApplyResult, EntryResolution, ResolutionStrategy, apply_decisions, apply_sync, resolve_entry,
+};
 pub use bib::{BibRecord, format_bib_entry, parse_bib, replace_bib_entries};
 pub use doctor::{DoctorIssue, DoctorIssueKind, DoctorReport, run_doctor};
 pub use duplicates::{

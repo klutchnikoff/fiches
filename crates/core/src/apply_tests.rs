@@ -1,7 +1,7 @@
 use crate::{
-    BaseSnapshot, CoreError, Entry, EntryType, FsStore, LibraryStore, Metadata, PartialDate,
-    Person, ProjectLink, ResolutionStrategy, apply_sync, parse_bib, plan_sync, replace_bib_entries,
-    resolve_entry,
+    BaseSnapshot, CoreError, Entry, EntryResolution, EntryType, FsStore, LibraryStore, Metadata,
+    PartialDate, Person, ProjectLink, ResolutionStrategy, apply_decisions, apply_sync, parse_bib,
+    plan_sync, replace_bib_entries, resolve_entry,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -194,4 +194,67 @@ fn resolve_entry_keep_library_pushes_master_and_clears_diff() {
     let fixed_bib = fs::read_to_string(&bib_path).unwrap();
     assert!(fixed_bib.contains("Modular elliptic curves"));
     assert!(fixed_bib.contains("% Keep this untouched entry verbatim"));
+}
+
+#[test]
+fn apply_decisions_handles_merged_and_ignore_atomically() {
+    let dir = tempdir().unwrap();
+    let store = FsStore::open(dir.path().join("library")).unwrap();
+    let bib_path = dir.path().join("paper/refs.bib");
+    fs::create_dir_all(bib_path.parent().unwrap()).unwrap();
+    fs::write(&bib_path, sample_bib()).unwrap();
+
+    let records = parse_bib(sample_bib()).unwrap();
+    let mut project = ProjectLink::new("Paper", bib_path.clone());
+    for record in &records {
+        let entry = Entry::new(record.metadata.clone());
+        store.save_entry(&entry).unwrap();
+        project
+            .link_entry(
+                &record.citekey,
+                entry.id,
+                Some(BaseSnapshot {
+                    metadata: record.metadata.clone(),
+                }),
+            )
+            .unwrap();
+    }
+    store.save_project(&project).unwrap();
+
+    let first_id = project.mappings["first_key"].entry_id;
+    let mut merged = store.load_entry(first_id).unwrap().metadata;
+    merged.title = Some("Merged Title".into());
+    merged.page_range = Some("443-552".into());
+
+    let edited_bib = sample_bib().replace("443-551", "443-552");
+    fs::write(&bib_path, &edited_bib).unwrap();
+    let edited_records = parse_bib(&edited_bib).unwrap();
+    let entries = store.list_entries().unwrap();
+    let plan = plan_sync(&project, &entries, &edited_records);
+    let mut decisions = BTreeMap::new();
+    decisions.insert(
+        "first_key".to_string(),
+        EntryResolution::Merged(Box::new(merged)),
+    );
+    decisions.insert("second_key".to_string(), EntryResolution::Ignore);
+
+    let result = apply_decisions(&store, &mut project, &edited_bib, &plan, &decisions).unwrap();
+    assert_eq!(result.library_updated, 1);
+    assert_eq!(result.project_updated, 1);
+    assert_eq!(result.bases_updated, 1);
+    assert!(result.bib_rewritten);
+
+    assert_eq!(
+        store
+            .load_entry(first_id)
+            .unwrap()
+            .metadata
+            .title
+            .as_deref(),
+        Some("Merged Title")
+    );
+    let bib_after = fs::read_to_string(&bib_path).unwrap();
+    assert!(bib_after.contains("Merged Title"));
+    assert!(bib_after.contains("443-552"));
+    assert!(bib_after.contains("The Art of Computer Programming"));
 }

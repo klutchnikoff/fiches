@@ -1,4 +1,4 @@
-use crate::bib::replace_bib_entries;
+use crate::bib::{parse_bib, replace_bib_entries};
 use crate::error::{CoreError, Result};
 use crate::id::EntryId;
 use crate::model::{BaseSnapshot, Metadata, ProjectLink};
@@ -9,6 +9,94 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
+
+/// Explicit per-entry resolution chosen during interactive staging.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryResolution {
+    KeepLibrary,
+    TakeProject,
+    Merged(Box<Metadata>),
+    Ignore,
+}
+
+/// Apply a staged batch of per-entry resolutions atomically to the personal
+/// library, the project `.bib` file (preserving comments and untouched entries),
+/// and the project's `BaseSnapshot` map.
+pub fn apply_decisions(
+    store: &dyn LibraryStore,
+    project: &mut ProjectLink,
+    bib_source: &str,
+    plan: &SyncPlan,
+    decisions: &BTreeMap<String, EntryResolution>,
+) -> Result<ApplyResult> {
+    let bib_by_key: BTreeMap<String, Metadata> = parse_bib(bib_source)?
+        .into_iter()
+        .map(|r| (r.citekey, r.metadata))
+        .collect();
+
+    let mut bib_updates: BTreeMap<String, Metadata> = BTreeMap::new();
+    let mut library_updates: Vec<(EntryId, Metadata)> = Vec::new();
+    let mut base_updates: Vec<(String, EntryId, Metadata)> = Vec::new();
+
+    for item in &plan.items {
+        let Some(decision) = decisions.get(&item.citekey) else {
+            continue;
+        };
+        let entry_id = match &item.action {
+            SyncAction::PullFromProject { entry_id, .. }
+            | SyncAction::PushToProject { entry_id, .. }
+            | SyncAction::Merged { entry_id, .. }
+            | SyncAction::Conflict { entry_id, .. } => *entry_id,
+            _ => continue,
+        };
+        match decision {
+            EntryResolution::Ignore => {}
+            EntryResolution::KeepLibrary => {
+                let entry = store.load_entry(entry_id)?;
+                bib_updates.insert(item.citekey.clone(), entry.metadata.clone());
+                base_updates.push((item.citekey.clone(), entry_id, entry.metadata));
+            }
+            EntryResolution::TakeProject => {
+                if let Some(proj_meta) = bib_by_key.get(&item.citekey) {
+                    library_updates.push((entry_id, proj_meta.clone()));
+                    base_updates.push((item.citekey.clone(), entry_id, proj_meta.clone()));
+                }
+            }
+            EntryResolution::Merged(merged) => {
+                library_updates.push((entry_id, (**merged).clone()));
+                bib_updates.insert(item.citekey.clone(), (**merged).clone());
+                base_updates.push((item.citekey.clone(), entry_id, (**merged).clone()));
+            }
+        }
+    }
+
+    let mut result = ApplyResult {
+        library_updated: library_updates.len(),
+        project_updated: bib_updates.len(),
+        bases_updated: base_updates.len(),
+        bib_rewritten: false,
+    };
+
+    if !bib_updates.is_empty() {
+        let updated_bib = replace_bib_entries(bib_source, &bib_updates)?;
+        write_text_atomic(&project.bib_path, &updated_bib)?;
+        result.bib_rewritten = true;
+    }
+    for (entry_id, metadata) in library_updates {
+        let mut entry = store.load_entry(entry_id)?;
+        entry.metadata = metadata;
+        store.save_entry(&entry)?;
+    }
+    if !base_updates.is_empty() {
+        for (citekey, entry_id, metadata) in base_updates {
+            project.link_entry(citekey, entry_id, Some(BaseSnapshot { metadata }))?;
+        }
+        store.save_project(project)?;
+    }
+
+    Ok(result)
+}
 
 /// Explicit user choice when resolving a single entry between the personal
 /// library (master) and a project `.bib` file.
