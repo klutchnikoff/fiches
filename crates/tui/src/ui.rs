@@ -352,20 +352,27 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                             .fg(Color::Magenta)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    lines.push(colored_labeled(
+                    let base_s = format_json_value(&conflict.base);
+                    let lib_s = format_json_value(&conflict.library);
+                    let proj_s = format_json_value(&conflict.project);
+                    let (base_spans, lib_spans) =
+                        inline_diff_spans(&base_s, &lib_s, Color::Blue, Color::Cyan);
+                    let (_, proj_spans) =
+                        inline_diff_spans(&base_s, &proj_s, Color::Blue, Color::Yellow);
+                    lines.push(colored_spans_line(
                         &tr!("sync-label-base"),
-                        Color::DarkGray,
-                        &format_json_value(&conflict.base),
+                        Color::Blue,
+                        base_spans,
                     ));
-                    lines.push(colored_labeled(
+                    lines.push(colored_spans_line(
                         &tr!("sync-label-library"),
                         Color::Cyan,
-                        &format_json_value(&conflict.library),
+                        lib_spans,
                     ));
-                    lines.push(colored_labeled(
+                    lines.push(colored_spans_line(
                         &tr!("sync-label-project"),
                         Color::Yellow,
-                        &format_json_value(&conflict.project),
+                        proj_spans,
                     ));
                     lines.push(Line::from(""));
                 }
@@ -427,11 +434,6 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                                     .fg(Color::Magenta)
                                     .add_modifier(Modifier::BOLD),
                             )));
-                            lines.push(colored_labeled(
-                                &tr!("sync-label-base"),
-                                Color::DarkGray,
-                                &old_val,
-                            ));
                             let (target_label, target_color) = match &item.action {
                                 SyncAction::PullFromProject { .. } => {
                                     (tr!("sync-label-project"), Color::Yellow)
@@ -441,7 +443,14 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                                 }
                                 _ => (tr!("sync-badge-merged"), Color::Green),
                             };
-                            lines.push(colored_labeled(&target_label, target_color, &new_val));
+                            let (old_spans, new_spans) =
+                                inline_diff_spans(&old_val, &new_val, Color::Blue, target_color);
+                            lines.push(colored_spans_line(
+                                &tr!("sync-label-base"),
+                                Color::Blue,
+                                old_spans,
+                            ));
+                            lines.push(colored_spans_line(&target_label, target_color, new_spans));
                             lines.push(Line::from(""));
                         }
                     } else if let Some(title) = &metadata.title {
@@ -656,14 +665,69 @@ fn sync_item_badge(view: &SyncView, item: &fiches_core::SyncItem) -> (String, Co
     }
 }
 
-fn colored_labeled(label: &str, color: Color, value: &str) -> Line<'static> {
-    Line::from(vec![
-        Span::styled(
-            format!("{label}: "),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(value.to_string()),
-    ])
+fn colored_spans_line(
+    label: &str,
+    color: Color,
+    mut value_spans: Vec<Span<'static>>,
+) -> Line<'static> {
+    let mut spans = Vec::with_capacity(value_spans.len() + 1);
+    spans.push(Span::styled(
+        format!("{label}: "),
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    ));
+    spans.append(&mut value_spans);
+    Line::from(spans)
+}
+
+/// Highlight only the differing middle segment between `old` and `new`
+/// (common prefix and suffix stay unhighlighted).
+pub(crate) fn inline_diff_spans(
+    old: &str,
+    new: &str,
+    old_color: Color,
+    new_color: Color,
+) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+    let old_chars: Vec<char> = old.chars().collect();
+    let new_chars: Vec<char> = new.chars().collect();
+    let mut prefix = 0;
+    while prefix < old_chars.len()
+        && prefix < new_chars.len()
+        && old_chars[prefix] == new_chars[prefix]
+    {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old_chars.len() - prefix
+        && suffix < new_chars.len() - prefix
+        && old_chars[old_chars.len() - 1 - suffix] == new_chars[new_chars.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+
+    let build = |chars: &[char], color: Color| {
+        let mid_end = chars.len() - suffix;
+        let pre: String = chars[..prefix].iter().collect();
+        let mid: String = chars[prefix..mid_end].iter().collect();
+        let suf: String = chars[mid_end..].iter().collect();
+        let mut spans = Vec::new();
+        if !pre.is_empty() {
+            spans.push(Span::raw(pre));
+        }
+        if !mid.is_empty() {
+            spans.push(Span::styled(
+                mid,
+                Style::default()
+                    .fg(color)
+                    .add_modifier(Modifier::REVERSED | Modifier::BOLD),
+            ));
+        }
+        if !suf.is_empty() {
+            spans.push(Span::raw(suf));
+        }
+        spans
+    };
+
+    (build(&old_chars, old_color), build(&new_chars, new_color))
 }
 
 fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {

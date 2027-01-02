@@ -217,3 +217,20 @@ fn sync_view_renders_field_level_conflicts_and_staging() {
     terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
     assert!(buffer_text(&terminal).contains("[→ Project] wiles1995"));
 }
+
+#[test]
+fn inline_diff_highlights_only_the_changed_segment() {
+    use ratatui::style::Color;
+
+    let (old_spans, new_spans) = ui::inline_diff_spans(
+        "Nonparametric Regression",
+        "Nonparametric R egression",
+        Color::Blue,
+        Color::Yellow,
+    );
+    assert_eq!(old_spans[0].content, "Nonparametric R");
+    assert_eq!(old_spans[1].content, "egression");
+    assert_eq!(new_spans[0].content, "Nonparametric R");
+    assert_eq!(new_spans[1].content, " ");
+    assert_eq!(new_spans[2].content, "egression");
+}
