@@ -44,7 +44,7 @@ fn sample_app() -> App {
 #[test]
 fn renders_all_tabs_without_bidi_isolates() {
     let mut app = sample_app();
-    let backend = TestBackend::new(80, 24);
+    let backend = TestBackend::new(110, 24);
     let mut terminal = Terminal::new(backend).unwrap();
 
     for (tab, expected) in [
@@ -74,7 +74,11 @@ fn keyboard_actions_navigate_tabs_and_quit() {
     app.update(Action::NextTab);
     assert_eq!(app.tab, Tab::Projects);
     app.update(Action::NextTab);
+    assert_eq!(app.tab, Tab::Acquire);
+    app.update(Action::NextTab);
     assert_eq!(app.tab, Tab::Doctor);
+    app.update(Action::PrevTab);
+    assert_eq!(app.tab, Tab::Acquire);
     app.update(Action::PrevTab);
     assert_eq!(app.tab, Tab::Projects);
     app.update(Action::Quit);
@@ -105,7 +109,7 @@ fn live_search_filters_by_title_author_and_local_citekey() {
         Some("The Art of Computer Programming")
     );
 
-    let backend = TestBackend::new(80, 24);
+    let backend = TestBackend::new(110, 24);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
     let screen = buffer_text(&terminal);
@@ -122,4 +126,34 @@ fn live_search_filters_by_title_author_and_local_citekey() {
         app.update(Action::SearchInput(ch));
     }
     assert_eq!(app.filtered_entries().len(), 1);
+}
+
+#[test]
+fn acquire_tab_renders_results_and_duplicate_warnings() {
+    use crate::app::AcquiredCandidate;
+    use fiches_core::find_matches;
+
+    let mut app = sample_app();
+    let existing = app.entries[0].metadata.clone();
+    let dups = find_matches(&existing, &app.entries);
+
+    app.update(Action::OpenAcquire);
+    assert_eq!(app.tab, Tab::Acquire);
+    assert!(app.acquire_editing);
+    app.set_acquire_results(
+        vec![AcquiredCandidate {
+            provider_label: "Crossref".into(),
+            metadata: existing,
+            duplicates: dups,
+        }],
+        Vec::new(),
+    );
+    app.update(Action::AcquireCancelInput);
+
+    let backend = TestBackend::new(110, 24);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+    let screen = buffer_text(&terminal);
+    assert!(screen.contains("[Crossref] Modular elliptic curves"));
+    assert!(screen.contains("Exact duplicate: Modular elliptic curves (1995) [DOI]"));
 }

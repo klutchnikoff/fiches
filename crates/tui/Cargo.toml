@@ -14,6 +14,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+bibsource.workspace = true
 clap.workspace = true
 crossterm.workspace = true
 fiches-core.workspace = true
@@ -21,6 +22,7 @@ fiches-i18n.workspace = true
 home.workspace = true
 ratatui.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 fiches-i18n = { path = "../i18n", features = ["test-support"] }

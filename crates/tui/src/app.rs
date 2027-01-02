@@ -1,9 +1,13 @@
-use fiches_core::{DoctorReport, Entry, EntryId, LibraryStore, ProjectLink, Result, run_doctor};
+use fiches_core::{
+    DoctorReport, DuplicateMatch, Entry, EntryId, LibraryStore, Metadata, ProjectLink, Result,
+    find_matches, run_doctor,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Library,
     Projects,
+    Acquire,
     Doctor,
 }
 
@@ -12,14 +16,16 @@ impl Tab {
         match self {
             Self::Library => 0,
             Self::Projects => 1,
-            Self::Doctor => 2,
+            Self::Acquire => 2,
+            Self::Doctor => 3,
         }
     }
 
     pub fn next(self) -> Self {
         match self {
             Self::Library => Self::Projects,
-            Self::Projects => Self::Doctor,
+            Self::Projects => Self::Acquire,
+            Self::Acquire => Self::Doctor,
             Self::Doctor => Self::Library,
         }
     }
@@ -28,9 +34,27 @@ impl Tab {
         match self {
             Self::Library => Self::Doctor,
             Self::Projects => Self::Library,
-            Self::Doctor => Self::Projects,
+            Self::Acquire => Self::Projects,
+            Self::Doctor => Self::Acquire,
         }
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct AcquiredCandidate {
+    pub provider_label: String,
+    pub metadata: Metadata,
+    pub duplicates: Vec<DuplicateMatch>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum AcquireNotice {
+    #[default]
+    Idle,
+    Loading,
+    Added,
+    DuplicateRefused,
+    Error(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +69,13 @@ pub enum Action {
     SearchBackspace,
     ConfirmSearch,
     ClearSearch,
+    OpenAcquire,
+    FocusAcquireInput,
+    AcquireInput(char),
+    AcquireBackspace,
+    AcquireCancelInput,
+    SubmitAcquire,
+    AddSelectedCandidate,
 }
 
 pub struct App {
@@ -56,6 +87,11 @@ pub struct App {
     pub selected_project: usize,
     pub search_query: String,
     pub searching: bool,
+    pub acquire_query: String,
+    pub acquire_editing: bool,
+    pub acquire_results: Vec<AcquiredCandidate>,
+    pub selected_candidate: usize,
+    pub acquire_notice: AcquireNotice,
     pub should_quit: bool,
 }
 
@@ -65,6 +101,22 @@ impl App {
         let projects = store.list_projects()?;
         let doctor = run_doctor(store)?;
         Ok(Self::from_data(entries, projects, doctor))
+    }
+
+    pub fn reload(&mut self, store: &dyn LibraryStore) -> Result<()> {
+        self.entries = store.list_entries()?;
+        self.projects = store.list_projects()?;
+        self.doctor = run_doctor(store)?;
+        self.selected_entry = self
+            .selected_entry
+            .min(self.filtered_entries().len().saturating_sub(1));
+        self.selected_project = self
+            .selected_project
+            .min(self.projects.len().saturating_sub(1));
+        for candidate in &mut self.acquire_results {
+            candidate.duplicates = find_matches(&candidate.metadata, &self.entries);
+        }
+        Ok(())
     }
 
     pub fn from_data(
@@ -81,6 +133,11 @@ impl App {
             selected_project: 0,
             search_query: String::new(),
             searching: false,
+            acquire_query: String::new(),
+            acquire_editing: false,
+            acquire_results: Vec::new(),
+            selected_candidate: 0,
+            acquire_notice: AcquireNotice::Idle,
             should_quit: false,
         }
     }
@@ -90,15 +147,18 @@ impl App {
             Action::Quit => self.should_quit = true,
             Action::NextTab => {
                 self.searching = false;
+                self.acquire_editing = false;
                 self.tab = self.tab.next();
             }
             Action::PrevTab => {
                 self.searching = false;
+                self.acquire_editing = false;
                 self.tab = self.tab.prev();
             }
             Action::MoveDown => self.move_selection(1),
             Action::MoveUp => self.move_selection(-1),
             Action::StartSearch => {
+                self.acquire_editing = false;
                 self.tab = Tab::Library;
                 self.searching = true;
             }
@@ -118,6 +178,36 @@ impl App {
                 self.search_query.clear();
                 self.selected_entry = 0;
             }
+            Action::OpenAcquire => {
+                self.searching = false;
+                self.tab = Tab::Acquire;
+                self.acquire_editing = true;
+            }
+            Action::FocusAcquireInput => {
+                self.acquire_editing = true;
+            }
+            Action::AcquireInput(ch) => {
+                self.acquire_query.push(ch);
+            }
+            Action::AcquireBackspace => {
+                self.acquire_query.pop();
+            }
+            Action::AcquireCancelInput => {
+                self.acquire_editing = false;
+            }
+            Action::SubmitAcquire | Action::AddSelectedCandidate => {
+                // Handled by the event loop with side effects (background fetch / store write).
+            }
+        }
+    }
+
+    pub fn set_acquire_results(&mut self, results: Vec<AcquiredCandidate>, issues: Vec<String>) {
+        self.acquire_results = results;
+        self.selected_candidate = 0;
+        if let Some(first_issue) = issues.into_iter().next() {
+            self.acquire_notice = AcquireNotice::Error(first_issue);
+        } else {
+            self.acquire_notice = AcquireNotice::Idle;
         }
     }
 
@@ -129,6 +219,10 @@ impl App {
             }
             Tab::Projects => {
                 self.selected_project = shift(self.selected_project, self.projects.len(), delta);
+            }
+            Tab::Acquire => {
+                self.selected_candidate =
+                    shift(self.selected_candidate, self.acquire_results.len(), delta);
             }
             Tab::Doctor => {}
         }
@@ -180,6 +274,10 @@ impl App {
 
     pub fn current_project(&self) -> Option<&ProjectLink> {
         self.projects.get(self.selected_project)
+    }
+
+    pub fn current_candidate(&self) -> Option<&AcquiredCandidate> {
+        self.acquire_results.get(self.selected_candidate)
     }
 
     /// Return all linked projects referencing `entry_id`, paired with each

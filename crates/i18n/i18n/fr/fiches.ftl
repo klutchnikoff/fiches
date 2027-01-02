@@ -2,10 +2,13 @@ app-title = fiches
 
 tab-library = Bibliothèque
 tab-projects = Projets
+tab-acquire = Acquérir
 tab-doctor = Diagnostic
 
-status-help = q : quitter  Tab : changer de vue  j/k : naviguer  / : rechercher
+status-help = q : quitter  Tab : changer de vue  j/k : naviguer  / : rechercher  a : acquérir
 status-help-search = Entrée : valider  Échap : effacer  Retour : supprimer
+status-help-acquire-input = Entrée : rechercher  Échap : annuler  Retour : supprimer
+status-help-acquire = i : éditer la requête  j/k : naviguer  Entrée : ajouter  Tab : vue
 status-healthy = Sain : { $entries } références, { $projects } projets
 status-issues = { $count ->
     [0] Aucun problème détecté
@@ -36,3 +39,20 @@ empty-used-in = Liée à aucun projet.
 label-citekey = Clé
 label-search = Recherche
 empty-search = Aucune référence correspondante.
+label-query = Requête
+label-provider = Source
+label-possible-duplicates = Doublons détectés
+label-duplicate-exact = Doublon certain
+label-duplicate-possible = Doublon potentiel
+label-reason-doi = DOI
+label-reason-isbn = ISBN
+label-reason-arxiv = arXiv
+label-reason-zbmath = zbMATH
+label-reason-cairn = Cairn
+label-reason-hal = HAL
+label-reason-metadata = titre, auteur, année
+acquire-idle = Saisissez un DOI, un identifiant/URL Cairn ou une recherche puis Entrée.
+acquire-loading = Recherche sur Crossref, Cairn et zbMATH Open...
+acquire-empty = Aucun résultat trouvé.
+acquire-added = Référence ajoutée à la bibliothèque.
+acquire-duplicate-refused = Refusé : un doublon certain ou potentiel existe déjà dans la bibliothèque.
