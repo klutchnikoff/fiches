@@ -367,7 +367,7 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
             ])
             .split(popup)[1];
         frame.render_widget(ratatui::widgets::Clear, popup);
-        let mut content = vec![Line::from(format!("{}_", app.pdf_input))];
+        let mut content = vec![acquire::query_with_cursor(&app.pdf_input, app.pdf_cursor)];
         for suggestion in app.pdf_completions.iter().take(6) {
             content.push(Line::from(Span::styled(
                 format!("  {suggestion}"),

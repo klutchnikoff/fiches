@@ -208,6 +208,11 @@ pub enum Action {
     StartAttachPdf,
     PdfInput(char),
     PdfBackspace,
+    PdfDelete,
+    PdfCursorLeft,
+    PdfCursorRight,
+    PdfCursorHome,
+    PdfCursorEnd,
     PdfTabComplete,
     PdfCancelInput,
     SubmitAttachPdf,
@@ -258,6 +263,7 @@ pub struct App {
     pub language_choice: LanguageChoice,
     pub pdf_editing: bool,
     pub pdf_input: String,
+    pub pdf_cursor: usize,
     pub pdf_completions: Vec<String>,
     pub pdf_error: Option<String>,
     pub should_quit: bool,
@@ -322,6 +328,7 @@ impl App {
             language_choice: current_language_choice(),
             pdf_editing: false,
             pdf_input: String::new(),
+            pdf_cursor: 0,
             pdf_completions: Vec::new(),
             pdf_error: None,
             should_quit: false,
@@ -487,28 +494,58 @@ impl App {
                 if self.current_entry().is_some() {
                     self.pdf_editing = true;
                     self.pdf_input.clear();
+                    self.pdf_cursor = 0;
                     self.pdf_completions.clear();
                     self.pdf_error = None;
                 }
             }
             Action::PdfInput(ch) => {
-                self.pdf_input.push(ch);
+                let byte_idx = char_to_byte_index(&self.pdf_input, self.pdf_cursor);
+                self.pdf_input.insert(byte_idx, ch);
+                self.pdf_cursor += 1;
                 self.pdf_completions.clear();
             }
             Action::PdfBackspace => {
-                self.pdf_input.pop();
-                self.pdf_completions.clear();
+                if self.pdf_cursor > 0 {
+                    self.pdf_cursor -= 1;
+                    let byte_idx = char_to_byte_index(&self.pdf_input, self.pdf_cursor);
+                    self.pdf_input.remove(byte_idx);
+                    self.pdf_completions.clear();
+                }
+            }
+            Action::PdfDelete => {
+                let len = self.pdf_input.chars().count();
+                if self.pdf_cursor < len {
+                    let byte_idx = char_to_byte_index(&self.pdf_input, self.pdf_cursor);
+                    self.pdf_input.remove(byte_idx);
+                    self.pdf_completions.clear();
+                }
+            }
+            Action::PdfCursorLeft => {
+                self.pdf_cursor = self.pdf_cursor.saturating_sub(1);
+            }
+            Action::PdfCursorRight => {
+                let len = self.pdf_input.chars().count();
+                self.pdf_cursor = (self.pdf_cursor + 1).min(len);
+            }
+            Action::PdfCursorHome => {
+                self.pdf_cursor = 0;
+            }
+            Action::PdfCursorEnd => {
+                self.pdf_cursor = self.pdf_input.chars().count();
             }
             Action::PdfTabComplete => {
                 let (completed, suggestions) =
                     crate::path_complete::complete_pdf_path(&self.pdf_input);
                 self.pdf_input = completed;
+                self.pdf_cursor = self.pdf_input.chars().count();
                 self.pdf_completions = suggestions;
                 self.pdf_error = None;
             }
             Action::PdfCancelInput => {
                 self.pdf_editing = false;
                 self.pdf_input.clear();
+                self.pdf_cursor = 0;
                 self.pdf_completions.clear();
                 self.pdf_error = None;
             }

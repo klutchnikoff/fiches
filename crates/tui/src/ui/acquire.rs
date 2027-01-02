@@ -223,7 +223,7 @@ fn provider_color(label: &str, theme: Theme) -> Color {
     }
 }
 
-fn query_with_cursor(query: &str, cursor_chars: usize) -> Line<'static> {
+pub(super) fn query_with_cursor(query: &str, cursor_chars: usize) -> Line<'static> {
     let chars: Vec<char> = query.chars().collect();
     let idx = cursor_chars.min(chars.len());
     let before: String = chars[..idx].iter().collect();

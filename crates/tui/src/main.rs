@@ -425,6 +425,11 @@ fn map_key(code: KeyCode, app: &App) -> Option<Action> {
             KeyCode::Enter => Some(Action::SubmitAttachPdf),
             KeyCode::Tab => Some(Action::PdfTabComplete),
             KeyCode::Backspace => Some(Action::PdfBackspace),
+            KeyCode::Delete => Some(Action::PdfDelete),
+            KeyCode::Left => Some(Action::PdfCursorLeft),
+            KeyCode::Right => Some(Action::PdfCursorRight),
+            KeyCode::Home => Some(Action::PdfCursorHome),
+            KeyCode::End => Some(Action::PdfCursorEnd),
             KeyCode::Char(ch) => Some(Action::PdfInput(ch)),
             _ => None,
         };
