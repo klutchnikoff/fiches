@@ -1,5 +1,6 @@
 use crate::bib::replace_bib_entries;
 use crate::error::{CoreError, Result};
+use crate::id::EntryId;
 use crate::model::{BaseSnapshot, Metadata, ProjectLink};
 use crate::store::LibraryStore;
 use crate::sync::{SyncAction, SyncPlan};
@@ -8,6 +9,51 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
+
+/// Explicit user choice when resolving a single entry between the personal
+/// library (master) and a project `.bib` file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResolutionStrategy {
+    /// Keep the personal library entry and push it into the project `.bib`.
+    KeepLibrary,
+    /// Accept the project `.bib` entry and update the personal library entry.
+    TakeProject,
+}
+
+/// Apply an explicit per-entry resolution atomically and advance the base snapshot.
+pub fn resolve_entry(
+    store: &dyn LibraryStore,
+    project: &mut ProjectLink,
+    bib_source: &str,
+    citekey: &str,
+    entry_id: EntryId,
+    project_metadata: &Metadata,
+    strategy: ResolutionStrategy,
+) -> Result<()> {
+    let chosen = match strategy {
+        ResolutionStrategy::KeepLibrary => {
+            let entry = store.load_entry(entry_id)?;
+            let mut updates = BTreeMap::new();
+            updates.insert(citekey.to_string(), entry.metadata.clone());
+            let updated_bib = replace_bib_entries(bib_source, &updates)?;
+            write_text_atomic(&project.bib_path, &updated_bib)?;
+            entry.metadata
+        }
+        ResolutionStrategy::TakeProject => {
+            let mut entry = store.load_entry(entry_id)?;
+            entry.metadata = project_metadata.clone();
+            store.save_entry(&entry)?;
+            project_metadata.clone()
+        }
+    };
+    project.link_entry(
+        citekey.to_string(),
+        entry_id,
+        Some(BaseSnapshot { metadata: chosen }),
+    )?;
+    store.save_project(project)
+}
 
 /// Summary of mutations actually written by [`apply_sync`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

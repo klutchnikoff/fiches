@@ -1,6 +1,7 @@
 use crate::{
     BaseSnapshot, CoreError, Entry, EntryType, FsStore, LibraryStore, Metadata, PartialDate,
-    Person, ProjectLink, apply_sync, parse_bib, plan_sync, replace_bib_entries,
+    Person, ProjectLink, ResolutionStrategy, apply_sync, parse_bib, plan_sync, replace_bib_entries,
+    resolve_entry,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -42,8 +43,15 @@ fn replace_bib_entries_preserves_comments_and_untouched_entries() {
     let out = replace_bib_entries(sample_bib(), &updates).unwrap();
     assert!(out.starts_with("% Project header comment\n@article{first_key,"));
     assert!(out.contains("title = {{Modular Elliptic Curves}}"));
+    assert!(
+        !out.contains("\n}}"),
+        "extra closing brace produced:\n{out}"
+    );
     assert!(out.contains("% Keep this untouched entry verbatim\n@book{second_key,"));
     assert!(out.contains("title = {The Art of Computer Programming}"));
+    // Repeated replacements must be strictly idempotent.
+    let out2 = replace_bib_entries(&out, &updates).unwrap();
+    assert_eq!(out2, out);
 }
 
 #[test]
@@ -144,4 +152,46 @@ fn apply_sync_refuses_to_write_when_conflicts_exist() {
     assert!(matches!(err, CoreError::SyncConflicts(1)));
     // The `.bib` file on disk must remain untouched.
     assert_eq!(fs::read_to_string(&bib_path).unwrap(), edited_bib);
+}
+
+#[test]
+fn resolve_entry_keep_library_pushes_master_and_clears_diff() {
+    let dir = tempdir().unwrap();
+    let store = FsStore::open(dir.path().join("library")).unwrap();
+    let bib_path = dir.path().join("paper/refs.bib");
+    fs::create_dir_all(bib_path.parent().unwrap()).unwrap();
+    let bad_bib = sample_bib().replace("Modular elliptic curves", "Modular  e lliptic curves");
+    fs::write(&bib_path, &bad_bib).unwrap();
+
+    let initial = parse_bib(sample_bib()).unwrap();
+    let first = &initial[0];
+    let entry = Entry::new(first.metadata.clone());
+    store.save_entry(&entry).unwrap();
+    let mut project = ProjectLink::new("Paper", bib_path.clone());
+    project
+        .link_entry(
+            &first.citekey,
+            entry.id,
+            Some(BaseSnapshot {
+                metadata: first.metadata.clone(),
+            }),
+        )
+        .unwrap();
+    store.save_project(&project).unwrap();
+
+    let bad_records = parse_bib(&bad_bib).unwrap();
+    resolve_entry(
+        &store,
+        &mut project,
+        &bad_bib,
+        "first_key",
+        entry.id,
+        &bad_records[0].metadata,
+        ResolutionStrategy::KeepLibrary,
+    )
+    .unwrap();
+
+    let fixed_bib = fs::read_to_string(&bib_path).unwrap();
+    assert!(fixed_bib.contains("Modular elliptic curves"));
+    assert!(fixed_bib.contains("% Keep this untouched entry verbatim"));
 }

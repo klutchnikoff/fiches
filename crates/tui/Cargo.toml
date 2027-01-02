@@ -14,6 +14,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+atomic-write-file.workspace = true
 bibsource.workspace = true
 clap.workspace = true
 crossterm.workspace = true
@@ -21,9 +22,9 @@ fiches-core.workspace = true
 fiches-i18n.workspace = true
 home.workspace = true
 ratatui.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
 fiches-i18n = { path = "../i18n", features = ["test-support"] }
-serde_json.workspace = true

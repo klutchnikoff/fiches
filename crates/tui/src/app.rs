@@ -2,6 +2,7 @@ use fiches_core::{
     DoctorReport, DuplicateMatch, Entry, EntryId, LibraryStore, Metadata, ProjectId, ProjectLink,
     Result, SyncAction, SyncItem, SyncPlan, find_matches, run_doctor,
 };
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -57,6 +58,15 @@ pub enum AcquireNotice {
     Error(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StagedDecision {
+    UseProjectToGlobal,
+    UseGlobalToProject,
+    Merge,
+    Ignore,
+    UnresolvedConflict,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncNotice {
     None,
@@ -71,11 +81,45 @@ pub struct SyncView {
     pub project_name: String,
     pub bib_source: String,
     pub plan: SyncPlan,
+    pub decisions: BTreeMap<String, StagedDecision>,
     pub selected: usize,
     pub notice: SyncNotice,
 }
 
 impl SyncView {
+    pub fn from_plan(
+        project_id: ProjectId,
+        project_name: String,
+        bib_source: String,
+        plan: SyncPlan,
+    ) -> Self {
+        let mut decisions = BTreeMap::new();
+        for item in &plan.items {
+            let decision = match &item.action {
+                SyncAction::PullFromProject { .. } => Some(StagedDecision::UseProjectToGlobal),
+                SyncAction::PushToProject { .. } => Some(StagedDecision::UseGlobalToProject),
+                SyncAction::Merged { .. } => Some(StagedDecision::Merge),
+                SyncAction::Conflict { .. } => Some(StagedDecision::UnresolvedConflict),
+                SyncAction::Unchanged { .. }
+                | SyncAction::NewInProject { .. }
+                | SyncAction::MissingFromProject { .. }
+                | SyncAction::MissingFromLibrary { .. } => None,
+            };
+            if let Some(decision) = decision {
+                decisions.insert(item.citekey.clone(), decision);
+            }
+        }
+        Self {
+            project_id,
+            project_name,
+            bib_source,
+            plan,
+            decisions,
+            selected: 0,
+            notice: SyncNotice::None,
+        }
+    }
+
     pub fn visible_items(&self) -> Vec<&SyncItem> {
         self.plan
             .items
@@ -86,6 +130,22 @@ impl SyncView {
 
     pub fn current_item(&self) -> Option<&SyncItem> {
         self.visible_items().get(self.selected).copied()
+    }
+
+    pub fn has_unresolved_conflicts(&self) -> bool {
+        self.decisions
+            .values()
+            .any(|d| *d == StagedDecision::UnresolvedConflict)
+    }
+
+    pub fn stage_current(&mut self, decision: StagedDecision) {
+        let Some(key) = self.current_item().map(|i| i.citekey.clone()) else {
+            return;
+        };
+        if let std::collections::btree_map::Entry::Occupied(mut entry) = self.decisions.entry(key) {
+            entry.insert(decision);
+            self.notice = SyncNotice::None;
+        }
     }
 }
 
@@ -110,6 +170,9 @@ pub enum Action {
     AddSelectedCandidate,
     InspectProjectSync,
     ApplySync,
+    StageGlobalToProject,
+    StageProjectToGlobal,
+    StageIgnore,
     CloseSync,
 }
 
@@ -233,6 +296,21 @@ impl App {
             }
             Action::AcquireCancelInput => {
                 self.acquire_editing = false;
+            }
+            Action::StageGlobalToProject => {
+                if let Some(view) = &mut self.sync_view {
+                    view.stage_current(StagedDecision::UseGlobalToProject);
+                }
+            }
+            Action::StageProjectToGlobal => {
+                if let Some(view) = &mut self.sync_view {
+                    view.stage_current(StagedDecision::UseProjectToGlobal);
+                }
+            }
+            Action::StageIgnore => {
+                if let Some(view) = &mut self.sync_view {
+                    view.stage_current(StagedDecision::Ignore);
+                }
             }
             Action::CloseSync => {
                 self.sync_view = None;

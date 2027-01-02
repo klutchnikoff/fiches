@@ -1,4 +1,4 @@
-use crate::app::{AcquireNotice, App, SyncNotice, SyncView, Tab};
+use crate::app::{AcquireNotice, App, StagedDecision, SyncNotice, SyncView, Tab};
 use fiches_core::{DoctorIssueKind, EntryId, MatchReason, MatchStrength, SyncAction};
 use fiches_i18n::tr;
 use ratatui::Frame;
@@ -313,7 +313,7 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
     let items: Vec<ListItem> = visible
         .iter()
         .map(|item| {
-            let (tag, color) = sync_action_badge(&item.action);
+            let (tag, color) = sync_item_badge(view, item);
             ListItem::new(Line::from(vec![
                 Span::styled(format!("[{tag}] "), Style::default().fg(color)),
                 Span::raw(item.citekey.clone()),
@@ -337,30 +337,42 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
     frame.render_stateful_widget(list, panes[0], &mut state);
 
     let mut lines = Vec::new();
+    let mut show_stage_actions = false;
     if let Some(item) = view.current_item() {
         lines.push(labeled(&tr!("label-citekey"), &item.citekey));
-        let (badge, color) = sync_action_badge(&item.action);
-        lines.push(Line::from(Span::styled(
-            badge,
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        )));
         lines.push(Line::from(""));
 
         match &item.action {
             SyncAction::Conflict { conflicts, .. } => {
+                show_stage_actions = true;
                 for conflict in conflicts {
                     lines.push(Line::from(Span::styled(
                         conflict.field.clone(),
-                        Style::default().add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(Color::Magenta)
+                            .add_modifier(Modifier::BOLD),
                     )));
-                    lines.push(labeled(&tr!("sync-label-base"), &conflict.base.to_string()));
-                    lines.push(labeled(
-                        &tr!("sync-label-library"),
-                        &conflict.library.to_string(),
+                    let base_s = format_json_value(&conflict.base);
+                    let lib_s = format_json_value(&conflict.library);
+                    let proj_s = format_json_value(&conflict.project);
+                    let (base_spans, lib_spans) =
+                        inline_diff_spans(&base_s, &lib_s, Color::Blue, Color::Cyan);
+                    let (_, proj_spans) =
+                        inline_diff_spans(&base_s, &proj_s, Color::Blue, Color::Yellow);
+                    lines.push(colored_spans_line(
+                        &tr!("sync-label-base"),
+                        Color::Blue,
+                        base_spans,
                     ));
-                    lines.push(labeled(
+                    lines.push(colored_spans_line(
+                        &tr!("sync-label-library"),
+                        Color::Cyan,
+                        lib_spans,
+                    ));
+                    lines.push(colored_spans_line(
                         &tr!("sync-label-project"),
-                        &conflict.project.to_string(),
+                        Color::Yellow,
+                        proj_spans,
                     ));
                     lines.push(Line::from(""));
                 }
@@ -399,6 +411,7 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                 merged: metadata,
                 ..
             } => {
+                show_stage_actions = true;
                 let reference = app
                     .projects
                     .iter()
@@ -417,15 +430,35 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
                         for (field, old_val, new_val) in diffs {
                             lines.push(Line::from(Span::styled(
                                 field,
-                                Style::default().add_modifier(Modifier::BOLD),
+                                Style::default()
+                                    .fg(Color::Magenta)
+                                    .add_modifier(Modifier::BOLD),
                             )));
-                            lines.push(labeled(&tr!("sync-label-base"), &old_val));
-                            let target_label = match &item.action {
-                                SyncAction::PullFromProject { .. } => tr!("sync-label-project"),
-                                SyncAction::PushToProject { .. } => tr!("sync-label-library"),
-                                _ => tr!("sync-action-merged"),
-                            };
-                            lines.push(labeled(&target_label, &new_val));
+                            let (old_label, old_color, target_label, target_color) =
+                                match &item.action {
+                                    SyncAction::PullFromProject { .. } => (
+                                        tr!("sync-label-library"),
+                                        Color::Cyan,
+                                        tr!("sync-label-project"),
+                                        Color::Yellow,
+                                    ),
+                                    SyncAction::PushToProject { .. } => (
+                                        tr!("sync-label-project"),
+                                        Color::Yellow,
+                                        tr!("sync-label-library"),
+                                        Color::Cyan,
+                                    ),
+                                    _ => (
+                                        tr!("sync-label-base"),
+                                        Color::Blue,
+                                        tr!("sync-badge-merged"),
+                                        Color::Green,
+                                    ),
+                                };
+                            let (old_spans, new_spans) =
+                                inline_diff_spans(&old_val, &new_val, old_color, target_color);
+                            lines.push(colored_spans_line(&old_label, old_color, old_spans));
+                            lines.push(colored_spans_line(&target_label, target_color, new_spans));
                             lines.push(Line::from(""));
                         }
                     } else if let Some(title) = &metadata.title {
@@ -441,6 +474,33 @@ fn draw_sync_view(app: &App, view: &SyncView, frame: &mut Frame, area: Rect) {
             }
             SyncAction::Unchanged { .. } => {}
         }
+    }
+    if show_stage_actions {
+        lines.push(Line::from(vec![
+            Span::styled("<g> ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(tr!("sync-label-library"), Style::default().fg(Color::Cyan)),
+            Span::raw(" → "),
+            Span::styled(
+                tr!("sync-label-project"),
+                Style::default().fg(Color::Yellow),
+            ),
+        ]));
+        lines.push(Line::from(vec![
+            Span::styled("<p> ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tr!("sync-label-project"),
+                Style::default().fg(Color::Yellow),
+            ),
+            Span::raw(" → "),
+            Span::styled(tr!("sync-label-library"), Style::default().fg(Color::Cyan)),
+        ]));
+        lines.push(Line::from(vec![
+            Span::styled("<i> ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tr!("sync-action-ignore"),
+                Style::default().fg(Color::DarkGray),
+            ),
+        ]));
     }
     match &view.notice {
         SyncNotice::Applied => {
@@ -479,47 +539,203 @@ fn diff_metadata_fields(
 ) -> Vec<(&'static str, String, String)> {
     let mut diffs = Vec::new();
     macro_rules! check {
-        ($field:ident) => {
+        ($field:ident, $fmt:expr) => {
             if before.$field != after.$field {
-                let old_s = format!("{:?}", before.$field);
-                let new_s = format!("{:?}", after.$field);
-                diffs.push((stringify!($field), old_s, new_s));
+                diffs.push((
+                    stringify!($field),
+                    $fmt(&before.$field),
+                    $fmt(&after.$field),
+                ));
             }
         };
     }
-    check!(entry_type);
-    check!(title);
-    check!(authors);
-    check!(editors);
-    check!(date);
-    check!(container);
-    check!(publisher);
-    check!(page_range);
-    check!(volume);
-    check!(issue);
-    check!(edition);
-    check!(version);
-    check!(language);
-    check!(url);
-    check!(identifiers);
+    check!(entry_type, |v: &fiches_core::EntryType| format!("{v:?}"));
+    check!(title, fmt_opt_str);
+    check!(authors, fmt_people);
+    check!(editors, fmt_people);
+    check!(date, fmt_opt_date);
+    check!(container, fmt_opt_container);
+    check!(publisher, fmt_opt_publisher);
+    check!(page_range, fmt_opt_str);
+    check!(volume, fmt_opt_str);
+    check!(issue, fmt_opt_str);
+    check!(edition, fmt_opt_str);
+    check!(version, fmt_opt_str);
+    check!(language, fmt_opt_str);
+    check!(url, fmt_opt_str);
+    check!(identifiers, fmt_identifiers);
     diffs
 }
 
-fn sync_action_badge(action: &SyncAction) -> (String, Color) {
-    match action {
-        SyncAction::PullFromProject { .. } => (tr!("sync-action-pull"), Color::Green),
-        SyncAction::PushToProject { .. } => (tr!("sync-action-push"), Color::Cyan),
-        SyncAction::Merged { .. } => (tr!("sync-action-merged"), Color::Green),
-        SyncAction::Conflict { .. } => (tr!("sync-action-conflict"), Color::Red),
-        SyncAction::NewInProject { .. } => (tr!("sync-action-new"), Color::Yellow),
-        SyncAction::MissingFromProject { .. } => {
-            (tr!("sync-action-missing-project"), Color::Yellow)
-        }
-        SyncAction::MissingFromLibrary { .. } => {
-            (tr!("sync-action-missing-library"), Color::Yellow)
-        }
-        SyncAction::Unchanged { .. } => (String::new(), Color::Reset),
+fn fmt_opt_str(value: &Option<String>) -> String {
+    value
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("—")
+        .to_string()
+}
+
+fn fmt_people(people: &[fiches_core::Person]) -> String {
+    if people.is_empty() {
+        return "—".to_string();
     }
+    people
+        .iter()
+        .map(fiches_core::Person::display_name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn fmt_opt_date(date: &Option<fiches_core::PartialDate>) -> String {
+    date.map(|d| d.to_string())
+        .unwrap_or_else(|| "—".to_string())
+}
+
+fn fmt_opt_publisher(publisher: &Option<fiches_core::Publisher>) -> String {
+    match publisher {
+        None => "—".to_string(),
+        Some(p) => match &p.location {
+            Some(loc) => format!("{}, {loc}", p.name),
+            None => p.name.clone(),
+        },
+    }
+}
+
+fn fmt_opt_container(container: &Option<fiches_core::Container>) -> String {
+    let Some(c) = container else {
+        return "—".to_string();
+    };
+    let mut parts = Vec::new();
+    if let Some(title) = &c.title {
+        parts.push(title.clone());
+    }
+    if let Some(vol) = &c.volume {
+        parts.push(format!("vol. {vol}"));
+    }
+    if let Some(issue) = &c.issue {
+        parts.push(format!("no. {issue}"));
+    }
+    if let Some(pub_) = &c.publisher {
+        parts.push(pub_.name.clone());
+    }
+    if parts.is_empty() {
+        "—".to_string()
+    } else {
+        parts.join(", ")
+    }
+}
+
+fn fmt_identifiers(ids: &fiches_core::Identifiers) -> String {
+    let mut parts = Vec::new();
+    for (label, value) in [
+        ("DOI", &ids.doi),
+        ("ISBN", &ids.isbn),
+        ("ISSN", &ids.issn),
+        ("arXiv", &ids.arxiv),
+        ("zbMATH", &ids.zbmath),
+        ("Cairn", &ids.cairn),
+        ("HAL", &ids.hal),
+    ] {
+        if let Some(v) = value {
+            parts.push(format!("{label}: {v}"));
+        }
+    }
+    if parts.is_empty() {
+        "—".to_string()
+    } else {
+        parts.join(", ")
+    }
+}
+
+fn format_json_value(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Null => "—".to_string(),
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn sync_item_badge(view: &SyncView, item: &fiches_core::SyncItem) -> (String, Color) {
+    if let Some(decision) = view.decisions.get(&item.citekey) {
+        return match decision {
+            StagedDecision::UseProjectToGlobal => (tr!("sync-badge-to-global"), Color::Cyan),
+            StagedDecision::UseGlobalToProject => (tr!("sync-badge-to-project"), Color::Yellow),
+            StagedDecision::Merge => (tr!("sync-badge-merged"), Color::Green),
+            StagedDecision::Ignore => (tr!("sync-badge-ignored"), Color::DarkGray),
+            StagedDecision::UnresolvedConflict => (tr!("sync-badge-conflict"), Color::Red),
+        };
+    }
+    match &item.action {
+        SyncAction::NewInProject { .. } => (tr!("sync-badge-new"), Color::Yellow),
+        SyncAction::MissingFromProject { .. } => (tr!("sync-badge-missing-project"), Color::Yellow),
+        SyncAction::MissingFromLibrary { .. } => (tr!("sync-badge-missing-library"), Color::Cyan),
+        _ => (String::new(), Color::Reset),
+    }
+}
+
+fn colored_spans_line(
+    label: &str,
+    color: Color,
+    mut value_spans: Vec<Span<'static>>,
+) -> Line<'static> {
+    let mut spans = Vec::with_capacity(value_spans.len() + 1);
+    spans.push(Span::styled(
+        format!("{label}: "),
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    ));
+    spans.append(&mut value_spans);
+    Line::from(spans)
+}
+
+/// Highlight only the differing middle segment between `old` and `new`
+/// (common prefix and suffix stay unhighlighted).
+pub(crate) fn inline_diff_spans(
+    old: &str,
+    new: &str,
+    old_color: Color,
+    new_color: Color,
+) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+    let old_chars: Vec<char> = old.chars().collect();
+    let new_chars: Vec<char> = new.chars().collect();
+    let mut prefix = 0;
+    while prefix < old_chars.len()
+        && prefix < new_chars.len()
+        && old_chars[prefix] == new_chars[prefix]
+    {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old_chars.len() - prefix
+        && suffix < new_chars.len() - prefix
+        && old_chars[old_chars.len() - 1 - suffix] == new_chars[new_chars.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+
+    let build = |chars: &[char], color: Color| {
+        let mid_end = chars.len() - suffix;
+        let pre: String = chars[..prefix].iter().collect();
+        let mid: String = chars[prefix..mid_end].iter().collect();
+        let suf: String = chars[mid_end..].iter().collect();
+        let mut spans = Vec::new();
+        if !pre.is_empty() {
+            spans.push(Span::raw(pre));
+        }
+        if !mid.is_empty() {
+            spans.push(Span::styled(
+                mid,
+                Style::default()
+                    .fg(color)
+                    .add_modifier(Modifier::REVERSED | Modifier::BOLD),
+            ));
+        }
+        if !suf.is_empty() {
+            spans.push(Span::raw(suf));
+        }
+        spans
+    };
+
+    (build(&old_chars, old_color), build(&new_chars, new_color))
 }
 
 fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {

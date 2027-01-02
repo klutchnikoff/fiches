@@ -25,7 +25,14 @@ pub fn replace_bib_entries(source: &str, updates: &BTreeMap<String, Metadata>) -
         if let Some(metadata) = updates.get(entry.v.key.v) {
             let formatted = format_bib_entry(entry.v.key.v, metadata);
             let trimmed = formatted.trim_end_matches('\n').to_string();
-            replacements.push((entry.span, trimmed));
+            // `biblatex::RawBibliography` spans exclude the entry's closing `}` or `)`.
+            let mut end = entry.span.end;
+            let rest = &source[end..];
+            let trimmed_ws = rest.trim_start_matches([' ', '\t', '\r', '\n']);
+            if trimmed_ws.starts_with('}') || trimmed_ws.starts_with(')') {
+                end = source.len() - trimmed_ws.len() + 1;
+            }
+            replacements.push((entry.span.start..end, trimmed));
         }
     }
     // Apply replacements from end to start so earlier byte offsets stay valid.
