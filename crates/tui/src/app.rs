@@ -203,6 +203,8 @@ pub enum Action {
     CloseOverlay,
     OverlayNextValue,
     OverlayPrevValue,
+    OpenPdf,
+    OpenNote,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -471,8 +473,10 @@ impl App {
             | Action::AddSelectedCandidate
             | Action::InspectProjectSync
             | Action::ApplySync
-            | Action::OpenFieldMerge => {
-                // Handled by the event loop with side effects (background fetch / store write).
+            | Action::OpenFieldMerge
+            | Action::OpenPdf
+            | Action::OpenNote => {
+                // Handled by the event loop with side effects (background fetch / store write / external app).
             }
         }
     }

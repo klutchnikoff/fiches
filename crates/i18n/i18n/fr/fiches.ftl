@@ -38,6 +38,8 @@ label-year = Année
 label-type = Type
 label-doi = DOI
 label-pages = Pages
+label-pdfs = PDF
+label-notes = Notes
 label-project = Projet
 label-project-path = Chemin
 label-mappings = { $count ->
@@ -167,6 +169,8 @@ help-sync-ignore = Ignorer l'entrée
 help-sync-merge = Ouvrir la fusion 3 voies
 help-acquire-edit = Éditer la requête
 help-acquire-add = Ajouter le résultat sélectionné
+help-open-pdf = Ouvrir le PDF joint
+help-open-note = Ouvrir ou créer la note Markdown
 help-back = Retour / fermer
 
 prefs-title = Préférences

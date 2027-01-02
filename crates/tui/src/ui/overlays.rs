@@ -55,6 +55,10 @@ pub(super) fn draw_help_overlay(app: &App, frame: &mut Frame) {
     } else if app.tab == Tab::Acquire {
         lines.push(row("i / / / a", tr!("help-acquire-edit")));
         lines.push(row("Enter", tr!("help-acquire-add")));
+    } else if app.tab == Tab::Library {
+        lines.push(row("o", tr!("help-open-pdf")));
+        lines.push(row("n", tr!("help-open-note")));
+        lines.push(row("Esc", tr!("help-back")));
     } else {
         lines.push(row("Esc", tr!("help-back")));
     }

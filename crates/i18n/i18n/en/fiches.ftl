@@ -35,6 +35,8 @@ label-year = Year
 label-type = Type
 label-doi = DOI
 label-pages = Pages
+label-pdfs = PDFs
+label-notes = Notes
 label-project = Project
 label-project-path = Path
 label-mappings = { $count ->
@@ -162,6 +164,8 @@ help-sync-ignore = Ignore entry
 help-sync-merge = Open 3-way field merge
 help-acquire-edit = Edit search query
 help-acquire-add = Add selected candidate
+help-open-pdf = Open attached PDF
+help-open-note = Open or create Markdown note
 help-back = Back / close
 
 prefs-title = Preferences

@@ -215,6 +215,44 @@ fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
         if let Some(doi) = &m.identifiers.doi {
             lines.push(labeled_colored(&tr!("label-doi"), doi, theme.field));
         }
+        if !entry.attachments.is_empty() {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                format!("{}:", tr!("label-pdfs")),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            for att in &entry.attachments {
+                lines.push(Line::from(vec![
+                    Span::styled(
+                        format!("  [{:?}] ", att.role),
+                        Style::default().fg(theme.muted),
+                    ),
+                    Span::raw(att.path.display().to_string()),
+                ]));
+            }
+        }
+        if !entry.notes.is_empty() {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                format!("{}:", tr!("label-notes")),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            for note in &entry.notes {
+                let prefix = note
+                    .label
+                    .as_deref()
+                    .map(|l| format!("  [{l}] "))
+                    .unwrap_or_else(|| "  ".to_string());
+                lines.push(Line::from(vec![
+                    Span::styled(prefix, Style::default().fg(theme.muted)),
+                    Span::raw(note.path.display().to_string()),
+                ]));
+            }
+        }
 
         let usages = app.projects_for_entry(entry.id);
         lines.push(Line::from(""));
