@@ -155,5 +155,5 @@ fn acquire_tab_renders_results_and_duplicate_warnings() {
     terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
     let screen = buffer_text(&terminal);
     assert!(screen.contains("[Crossref] Modular elliptic curves"));
-    assert!(screen.contains("Possible duplicates"));
+    assert!(screen.contains("Exact duplicate: Modular elliptic curves (1995) [DOI]"));
 }

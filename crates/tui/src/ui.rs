@@ -1,5 +1,5 @@
 use crate::app::{AcquireNotice, App, Tab};
-use fiches_core::DoctorIssueKind;
+use fiches_core::{DoctorIssueKind, EntryId, MatchReason, MatchStrength};
 use fiches_i18n::tr;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -387,10 +387,14 @@ fn draw_acquire(app: &App, frame: &mut Frame, area: Rect) {
                     .add_modifier(Modifier::BOLD),
             )));
             for dup in &candidate.duplicates {
-                lines.push(Line::from(format!(
-                    "  - {} ({:?})",
-                    dup.entry_id, dup.strength
-                )));
+                let kind = duplicate_strength_label(dup.strength);
+                let color = duplicate_strength_color(dup.strength);
+                let reasons = format_reasons(&dup.reasons);
+                let label = entry_display_label(app, dup.entry_id);
+                lines.push(Line::from(vec![
+                    Span::styled(format!("  - {kind}: "), Style::default().fg(color)),
+                    Span::raw(format!("{label} [{reasons}]")),
+                ]));
             }
         }
         match &app.acquire_notice {
@@ -457,8 +461,14 @@ fn draw_doctor(app: &App, frame: &mut Frame, area: Rect) {
                     first,
                     second,
                     strength,
-                    ..
-                } => format!("- duplicate ({strength:?}): {first} <-> {second}"),
+                    reasons,
+                } => format!(
+                    "- {}: {} <-> {} [{}]",
+                    duplicate_strength_label(*strength),
+                    entry_display_label(app, *first),
+                    entry_display_label(app, *second),
+                    format_reasons(reasons),
+                ),
             };
             lines.push(Line::from(text));
         }
@@ -505,6 +515,47 @@ fn labeled(label: &str, value: &str) -> Line<'static> {
         ),
         Span::raw(value.to_string()),
     ])
+}
+
+fn entry_display_label(app: &App, id: EntryId) -> String {
+    let Some(entry) = app.entries.iter().find(|e| e.id == id) else {
+        return id.to_string();
+    };
+    let title = entry.metadata.title.as_deref().unwrap_or("(untitled)");
+    match entry.metadata.date {
+        Some(date) => format!("{title} ({})", date.year),
+        None => title.to_string(),
+    }
+}
+
+fn duplicate_strength_label(strength: MatchStrength) -> String {
+    match strength {
+        MatchStrength::ExactIdentifier => tr!("label-duplicate-exact"),
+        MatchStrength::ProbableMetadata => tr!("label-duplicate-possible"),
+    }
+}
+
+fn duplicate_strength_color(strength: MatchStrength) -> Color {
+    match strength {
+        MatchStrength::ExactIdentifier => Color::Red,
+        MatchStrength::ProbableMetadata => Color::Yellow,
+    }
+}
+
+fn format_reasons(reasons: &[MatchReason]) -> String {
+    reasons
+        .iter()
+        .map(|reason| match reason {
+            MatchReason::Doi => tr!("label-reason-doi"),
+            MatchReason::Isbn => tr!("label-reason-isbn"),
+            MatchReason::Arxiv => tr!("label-reason-arxiv"),
+            MatchReason::Zbmath => tr!("label-reason-zbmath"),
+            MatchReason::Cairn => tr!("label-reason-cairn"),
+            MatchReason::Hal => tr!("label-reason-hal"),
+            MatchReason::TitleAuthorYear => tr!("label-reason-metadata"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Format a project `.bib` path with dimmed prefix/filename and highlighted
