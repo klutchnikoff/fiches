@@ -1,0 +1,26 @@
+[package]
+name = "fiches-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Ratatui terminal interface for fiches"
+
+[[bin]]
+name = "fiches-tui"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+crossterm.workspace = true
+fiches-core.workspace = true
+fiches-i18n.workspace = true
+home.workspace = true
+ratatui.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+fiches-i18n = { path = "../i18n", features = ["test-support"] }

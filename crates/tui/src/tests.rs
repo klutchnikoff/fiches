@@ -1,0 +1,73 @@
+use crate::app::{Action, App, Tab};
+use crate::ui;
+use fiches_core::{DoctorReport, Entry, EntryType, Metadata, PartialDate, Person, ProjectLink};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+
+fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+    let buffer = terminal.backend().buffer();
+    let mut out = String::new();
+    for y in 0..buffer.area.height {
+        for x in 0..buffer.area.width {
+            out.push_str(buffer[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn sample_app() -> App {
+    let mut meta = Metadata::new(EntryType::Article);
+    meta.title = Some("Modular elliptic curves".into());
+    meta.authors = vec![Person {
+        family: "Wiles".into(),
+        given: Some("Andrew".into()),
+    }];
+    meta.date = Some(PartialDate::new(1995, None, None));
+    meta.identifiers.doi = Some("10.2307/2118559".into());
+    let entry = Entry::new(meta);
+
+    let project = ProjectLink::new("Paper", "refs.bib".into());
+    let doctor = DoctorReport {
+        entries_checked: 1,
+        projects_checked: 1,
+        issues: Vec::new(),
+    };
+    App::from_data(vec![entry], vec![project], doctor)
+}
+
+#[test]
+fn renders_all_tabs_without_bidi_isolates() {
+    let mut app = sample_app();
+    let backend = TestBackend::new(80, 24);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    for (tab, expected) in [
+        (Tab::Library, "Modular elliptic curves"),
+        (Tab::Projects, "Paper"),
+        (Tab::Doctor, "Healthy: 1 entries, 1 projects"),
+    ] {
+        app.tab = tab;
+        terminal.draw(|frame| ui::draw(&app, frame)).unwrap();
+        let screen = buffer_text(&terminal);
+        assert!(
+            screen.contains(expected),
+            "expected {expected:?} in {tab:?} screen:\n{screen}"
+        );
+        assert!(!screen.contains('\u{2068}') && !screen.contains('\u{2069}'));
+    }
+}
+
+#[test]
+fn keyboard_actions_navigate_tabs_and_quit() {
+    let mut app = sample_app();
+    assert_eq!(app.tab, Tab::Library);
+    app.update(Action::NextTab);
+    assert_eq!(app.tab, Tab::Projects);
+    app.update(Action::NextTab);
+    assert_eq!(app.tab, Tab::Doctor);
+    app.update(Action::PrevTab);
+    assert_eq!(app.tab, Tab::Projects);
+    app.update(Action::Quit);
+    assert!(app.should_quit);
+}

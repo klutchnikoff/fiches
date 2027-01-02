@@ -1,0 +1,254 @@
+use crate::app::{App, Tab};
+use fiches_core::DoctorIssueKind;
+use fiches_i18n::tr;
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs, Wrap};
+
+pub fn draw(app: &App, frame: &mut Frame) {
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(0),
+            Constraint::Length(2),
+        ])
+        .split(frame.area());
+
+    draw_tabs(app, frame, chunks[0]);
+    match app.tab {
+        Tab::Library => draw_library(app, frame, chunks[1]),
+        Tab::Projects => draw_projects(app, frame, chunks[1]),
+        Tab::Doctor => draw_doctor(app, frame, chunks[1]),
+    }
+    draw_status(app, frame, chunks[2]);
+}
+
+fn draw_tabs(app: &App, frame: &mut Frame, area: Rect) {
+    let titles = [tr!("tab-library"), tr!("tab-projects"), tr!("tab-doctor")];
+    let tabs = Tabs::new(titles)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(tr!("app-title")),
+        )
+        .select(app.tab.index())
+        .highlight_style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        );
+    frame.render_widget(tabs, area);
+}
+
+fn draw_library(app: &App, frame: &mut Frame, area: Rect) {
+    let panes = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
+        .split(area);
+
+    if app.entries.is_empty() {
+        let empty = Paragraph::new(tr!("empty-library"))
+            .block(Block::default().borders(Borders::ALL))
+            .wrap(Wrap { trim: true });
+        frame.render_widget(empty, panes[0]);
+        let detail = Paragraph::new(tr!("empty-selection"))
+            .block(Block::default().borders(Borders::ALL))
+            .wrap(Wrap { trim: true });
+        frame.render_widget(detail, panes[1]);
+        return;
+    }
+
+    let items: Vec<ListItem> = app
+        .entries
+        .iter()
+        .map(|entry| {
+            let title = entry.metadata.title.as_deref().unwrap_or("(untitled)");
+            let year = entry
+                .metadata
+                .date
+                .map(|d| format!(" ({})", d.year))
+                .unwrap_or_default();
+            ListItem::new(format!("{title}{year}"))
+        })
+        .collect();
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(tr!("tab-library")),
+        )
+        .highlight_style(
+            Style::default()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol("> ");
+    let mut state = ListState::default();
+    state.select(Some(app.selected_entry));
+    frame.render_stateful_widget(list, panes[0], &mut state);
+
+    let mut lines = Vec::new();
+    if let Some(entry) = app.current_entry() {
+        let m = &entry.metadata;
+        if let Some(title) = &m.title {
+            lines.push(labeled(&tr!("label-title"), title));
+        }
+        if !m.authors.is_empty() {
+            let authors = m
+                .authors
+                .iter()
+                .map(|a| a.display_name())
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(labeled(&tr!("label-authors"), &authors));
+        }
+        if let Some(date) = m.date {
+            lines.push(labeled(&tr!("label-year"), &date.to_string()));
+        }
+        lines.push(labeled(&tr!("label-type"), &format!("{:?}", m.entry_type)));
+        if let Some(pages) = &m.page_range {
+            lines.push(labeled(&tr!("label-pages"), pages));
+        }
+        if let Some(doi) = &m.identifiers.doi {
+            lines.push(labeled(&tr!("label-doi"), doi));
+        }
+    }
+    let detail = Paragraph::new(lines)
+        .block(Block::default().borders(Borders::ALL))
+        .wrap(Wrap { trim: true });
+    frame.render_widget(detail, panes[1]);
+}
+
+fn draw_projects(app: &App, frame: &mut Frame, area: Rect) {
+    let panes = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
+        .split(area);
+
+    if app.projects.is_empty() {
+        let empty = Paragraph::new(tr!("empty-projects"))
+            .block(Block::default().borders(Borders::ALL))
+            .wrap(Wrap { trim: true });
+        frame.render_widget(empty, panes[0]);
+        let detail = Paragraph::new(tr!("empty-selection"))
+            .block(Block::default().borders(Borders::ALL))
+            .wrap(Wrap { trim: true });
+        frame.render_widget(detail, panes[1]);
+        return;
+    }
+
+    let items: Vec<ListItem> = app
+        .projects
+        .iter()
+        .map(|project| {
+            let status = if project.bib_path.exists() {
+                tr!("label-status-ok")
+            } else {
+                tr!("label-status-missing")
+            };
+            ListItem::new(format!("{} [{}]", project.name, status))
+        })
+        .collect();
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(tr!("tab-projects")),
+        )
+        .highlight_style(
+            Style::default()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol("> ");
+    let mut state = ListState::default();
+    state.select(Some(app.selected_project));
+    frame.render_stateful_widget(list, panes[0], &mut state);
+
+    let mut lines = Vec::new();
+    if let Some(project) = app.current_project() {
+        lines.push(labeled(
+            &tr!("label-project-path"),
+            &project.bib_path.display().to_string(),
+        ));
+        lines.push(Line::from(tr!(
+            "label-mappings",
+            count = project.mappings.len()
+        )));
+    }
+    let detail = Paragraph::new(lines)
+        .block(Block::default().borders(Borders::ALL))
+        .wrap(Wrap { trim: true });
+    frame.render_widget(detail, panes[1]);
+}
+
+fn draw_doctor(app: &App, frame: &mut Frame, area: Rect) {
+    let content = if app.doctor.is_healthy() {
+        vec![Line::from(Span::styled(
+            tr!(
+                "status-healthy",
+                entries = app.doctor.entries_checked,
+                projects = app.doctor.projects_checked
+            ),
+            Style::default().fg(Color::Green),
+        ))]
+    } else {
+        let mut lines = vec![Line::from(Span::styled(
+            tr!("status-issues", count = app.doctor.issues.len()),
+            Style::default().fg(Color::Yellow),
+        ))];
+        for issue in &app.doctor.issues {
+            let text = match &issue.kind {
+                DoctorIssueKind::MissingProjectBib {
+                    project_name,
+                    bib_path,
+                    ..
+                } => format!("- {project_name}: {}", bib_path.display()),
+                DoctorIssueKind::DanglingProjectMapping {
+                    project_name,
+                    citekey,
+                    ..
+                } => format!("- {project_name}: {citekey}"),
+                DoctorIssueKind::MissingAttachment { path, .. }
+                | DoctorIssueKind::MissingNote { path, .. } => format!("- {}", path.display()),
+            };
+            lines.push(Line::from(text));
+        }
+        lines
+    };
+    let paragraph = Paragraph::new(content)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(tr!("tab-doctor")),
+        )
+        .wrap(Wrap { trim: true });
+    frame.render_widget(paragraph, area);
+}
+
+fn draw_status(app: &App, frame: &mut Frame, area: Rect) {
+    let summary = if app.doctor.is_healthy() {
+        tr!(
+            "status-healthy",
+            entries = app.doctor.entries_checked,
+            projects = app.doctor.projects_checked
+        )
+    } else {
+        tr!("status-issues", count = app.doctor.issues.len())
+    };
+    let lines = vec![Line::from(summary), Line::from(tr!("status-help"))];
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn labeled(label: &str, value: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            format!("{label}: "),
+            Style::default().add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(value.to_string()),
+    ])
+}
